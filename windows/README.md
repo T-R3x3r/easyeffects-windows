@@ -4,6 +4,8 @@ An unofficial x64 port of [Easy Effects](https://github.com/wwmm/easyeffects) 8.
 
 ## Run it
 
+Get the installer or portable ZIP from [Windows releases](https://github.com/T-R3x3r/easyeffects-windows/releases). To verify a download, run `Get-FileHash .\EasyEffects-Setup-x64.exe -Algorithm SHA256` in PowerShell in your download folder, substituting the ZIP name if needed. Compare the result with the matching line in the release's `SHA256SUMS.txt`.
+
 Use Windows 11 x64. Run `EasyEffects-Setup-x64.exe` for a per-user installation, or extract **the entire** `EasyEffects-Windows-x64.zip` and open `EasyEffects\EasyEffects.exe`. Keep its DLLs, plugins and data beside it. The portable and installed versions use the same per-user settings. These are unsigned development builds.
 
 **Try it first with a file.** Choose **Output → Add effect → Equalizer**. Open **Routing → Playback**, select your speakers or headphones under **Listen on**, then choose **Open audio** and select a WAV, MP3 or FLAC file. Return to **Output effects**. Move a band, or switch **Effects** off and on to compare. No virtual device is required for this. You can also use **Routing → Test signal** at low volume.
@@ -85,6 +87,8 @@ The script verifies the MSYS2 base archive, installs the UCRT64 dependencies in 
 - `-WithoutCable` omits the independent optional VB-Audio ZIP.
 - `-MsysRoot C:\msys64` uses an existing prepared MSYS2 installation. Run `bash windows/build.sh dependencies` in its UCRT64 shell first. Only the default private installation is bootstrapped automatically.
 - If the MSVC redistributable directory is elsewhere, set `VCToolsRedistDir` to the MSVC redistributable version directory containing `x64\Microsoft.VC*.CRT`.
+
+The compiler maps local paths in diagnostics to relative paths. Packaging stops if it finds the checkout, home directory, Cargo directory or toolchain prefix in a staged file. When upgrading an existing build from before this change, rebuild the plugins in a fresh build directory so object files with old paths are discarded.
 
 To check the portable build after extraction run
 

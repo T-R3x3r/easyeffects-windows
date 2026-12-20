@@ -6,6 +6,10 @@ cd "$(dirname "$0")/.."
 jobs="${EE_JOBS:-3}"
 [[ $MSYSTEM == UCRT64 ]] || { echo "Use an MSYS2 UCRT64 shell." >&2; exit 1; }
 
+# GCC uses Windows paths for __FILE__, including for headers in the private
+# MSYS2 installation. Keep diagnostics useful without shipping the build path.
+path_maps="-ffile-prefix-map=$(cygpath -am .)=. -ffile-prefix-map=$(cygpath -am /ucrt64)=ucrt64"
+
 case "$1" in
   dependencies)
     packages=(
@@ -24,7 +28,8 @@ case "$1" in
     cd build/vendor
     (
       cd lsp
-      make config FEATURES="lv2 ui" PLATFORM=Windows ARCHITECTURE=x86_64
+      CFLAGS="$path_maps" CXXFLAGS="$path_maps" \
+        make config FEATURES="lv2 ui" PLATFORM=Windows ARCHITECTURE=x86_64
       make -j"$jobs"
       make install
     )
@@ -63,7 +68,7 @@ case "$1" in
     ;;
   app)
     cmake -S . -B build/w -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DBUILD_TESTING=ON \
+      -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG $path_maps" -DBUILD_TESTING=ON \
       -DFETCHCONTENT_SOURCE_DIR_ZITA="$PWD/build/vendor/zita-convolver-4.0.3" \
       -DCMAKE_INSTALL_PREFIX="$PWD/build/install"
     cmake --build build/w -j "$jobs"

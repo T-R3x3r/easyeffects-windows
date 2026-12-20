@@ -19,7 +19,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Push-Location -LiteralPath $root
 $oldEnvironment = @{}
 foreach ($key in @('MSYSTEM','CHERE_INVOKING','EE_JOBS','EE_APP_DIR','EE_ARTIFACTS','CARGO_PROFILE_RELEASE_LTO',
-                    'CARGO_PROFILE_RELEASE_CODEGEN_UNITS','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS','CARGO_TARGET_DIR')) {
+                    'CARGO_PROFILE_RELEASE_CODEGEN_UNITS','CARGO_ENCODED_RUSTFLAGS','CARGO_TARGET_DIR')) {
     $oldEnvironment[$key] = [Environment]::GetEnvironmentVariable($key)
 }
 
@@ -70,7 +70,14 @@ try {
         Invoke-BuildTool $bash @('-l','windows/build.sh','plugins')
         $env:CARGO_PROFILE_RELEASE_LTO = 'false'
         $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '12'
-        $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
+        # Panic messages include absolute paths to the checkout and registry.
+        # Use Cargo's argument separator so a Windows profile can contain spaces.
+        $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+        $cargoHome = (Resolve-Path -LiteralPath $cargoHome).Path
+        $env:CARGO_ENCODED_RUSTFLAGS = @(
+            '-C', 'target-feature=+crt-static',
+            "--remap-path-prefix=$root=.", "--remap-path-prefix=$cargoHome=cargo"
+        ) -join [char]31
         $env:CARGO_TARGET_DIR = Join-Path $root 'build\vendor\DeepFilterNet\target'
         Invoke-BuildTool 'cargo.exe' @('build','--manifest-path','build/vendor/DeepFilterNet/Cargo.toml',
                                         '--release','--locked','-j',$env:EE_JOBS,'-p','deep-filter-ladspa')

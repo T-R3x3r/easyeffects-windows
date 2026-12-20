@@ -2,6 +2,10 @@
 
 This is an **unofficial Windows x64 port** of [wwmm/easyeffects](https://github.com/wwmm/easyeffects), based on version 8.3.3. Windows changes began on 20 December 2026. The original interface, presets and effect engines run with a WASAPI backend. The upstream Linux build remains available.
 
+**Windows 11 x64 prerelease** · [Download installer](https://github.com/T-R3x3r/easyeffects-windows/releases/download/v8.3.3-windows.1/EasyEffects-Setup-x64.exe) · [Portable ZIP](https://github.com/T-R3x3r/easyeffects-windows/releases/download/v8.3.3-windows.1/EasyEffects-Windows-x64.zip) · [Release notes, checksums and sources](https://github.com/T-R3x3r/easyeffects-windows/releases/tag/v8.3.3-windows.1)
+
+The builds are unsigned. For a portable installation, extract the entire ZIP and run `EasyEffects\EasyEffects.exe`. The installer and portable version use the same settings.
+
 **[Run, route audio or build the Windows executable](windows/README.md)** · [Third-party notices](windows/THIRD-PARTY.md) · [GPL license](LICENSE)
 
 Start with **Routing → Playback → Open audio** to hear a file through your output effects. For other applications, use a separate playback endpoint or virtual cable. Exporting a processed microphone to a recording app requires a virtual cable or equivalent device. The standard [VB-CABLE donationware](https://www.vb-cable.com/) package by VB-Audio is an optional, separate ZIP. Easy Effects never installs it.

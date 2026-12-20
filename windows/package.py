@@ -14,6 +14,31 @@ from inventory import cargo_dependencies, inventory
 from stage_plugins import stage_plugins
 
 
+def check_build_paths(root, prefix):
+    """Reject stale binaries and resources containing the builder's local paths."""
+    paths = {Path.home(), Path(__file__).resolve().parents[1], prefix.resolve()}
+    if os.environ.get("CARGO_HOME"):
+        paths.add(Path(os.environ["CARGO_HOME"]).resolve())
+    markers = set()
+    for path in paths:
+        if path == path.parent:
+            continue
+        variants = {str(path), path.as_posix()}
+        if path.drive.endswith(":"):
+            variants.add("/" + path.drive[0] + path.as_posix()[2:])
+        for variant in variants:
+            for encoding in ("utf-8", "utf-16le"):
+                markers.add(variant.encode(encoding).lower())
+    leaks = []
+    for path in root.rglob("*"):
+        if path.is_file():
+            contents = path.read_bytes().lower()
+            if any(marker in contents for marker in markers):
+                leaks.append(path.relative_to(root).as_posix())
+    if leaks:
+        raise RuntimeError("Local paths found in the package. Rebuild the affected files: " + ", ".join(sorted(leaks)))
+
+
 def imports(path):
     """Read the normal import table of one PE32+ image, without loading it."""
     data = path.read_bytes()
@@ -181,6 +206,7 @@ def main():
         (root / "Optional").mkdir()
         shutil.copy2(Path("build/vendor") / name, root / "Optional")
     licenses(root, args.prefix, args.vendor)
+    check_build_paths(root, args.prefix)
     uninstall_list(root)
     files = sorted(p for p in root.rglob("*") if p.is_file())
     print(f"Packaged {len(files)} files ({sum(p.stat().st_size for p in files) / 2**20:.1f} MiB)")
