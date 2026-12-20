@@ -7,6 +7,7 @@ param(
     [switch] $SkipPlugins,
     [switch] $WasapiTest,
     [switch] $SkipInstaller,
+    [switch] $WithoutCable,
     [string] $OutputDirectory = 'dist'
 )
 
@@ -84,8 +85,9 @@ try {
     }
     $env:EE_ARTIFACTS = $artifacts
     $env:EE_APP_DIR = Join-Path $artifacts 'EasyEffects'
-    Invoke-BuildTool 'python.exe' @('windows/package.py','--prefix',"$MsysRoot\ucrt64",
-                                    '--output',$env:EE_APP_DIR,'--zip')
+    $package = @('windows/package.py','--prefix',"$MsysRoot\ucrt64",'--output',$env:EE_APP_DIR,'--zip')
+    if (-not $WithoutCable) { $package += '--with-cable' }
+    Invoke-BuildTool 'python.exe' $package
     $checks = @('windows/check.py',$env:EE_APP_DIR)
     if ($WasapiTest) { $checks += '--wasapi' }
     Invoke-BuildTool 'python.exe' $checks

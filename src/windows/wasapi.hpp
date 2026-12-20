@@ -80,6 +80,7 @@ class Engine {
   [[nodiscard]] bool ended() const;
   [[nodiscard]] bool failed() const;
   [[nodiscard]] uint64_t processed() const;
+  [[nodiscard]] uint64_t captured(size_t index) const;
 
  private:
   struct Impl;

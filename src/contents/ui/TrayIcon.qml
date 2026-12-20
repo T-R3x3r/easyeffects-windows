@@ -25,6 +25,7 @@ import org.kde.kirigami as Kirigami
 
 SystemTrayIcon {
     id: tray
+    objectName: "trayIcon"
 
     required property string applicationName
     required property string applicationId
@@ -38,7 +39,7 @@ SystemTrayIcon {
     visible: DbMain.showTrayIcon && canUseSysTray
     icon.name: Qt.platform.os === "windows" ? "" : iconName
     icon.source: Qt.platform.os === "windows" ? "qrc:/contents/icons/" + (DbMain.bypass ? iconName : applicationId) + ".svg" : ""
-    tooltip: applicationName
+    tooltip: Qt.platform.os === "windows" ? applicationName + " · " + (PwManager.error || PwManager.status) : applicationName
 
     onActivated: {
         if (mainWindow && !mainWindow.visible) {
@@ -200,6 +201,25 @@ SystemTrayIcon {
         }
 
         MenuSeparator {}
+
+        MenuItem {
+            visible: Qt.platform.os === "windows"
+            text: i18n("Audio routing")
+            icon.name: "audio-card-symbolic"
+            onTriggered: {
+                mainWindow.show();
+                mainWindow.raise();
+                DbMain.visiblePage = 2;
+            }
+        }
+
+        MenuItem {
+            visible: Qt.platform.os === "windows"
+            enabled: Qt.platform.os === "windows" && (PwManager.running || PwManager.error.length > 0)
+            text: i18n("Stop all audio")
+            icon.name: "media-playback-stop-symbolic"
+            onTriggered: PwManager.stopAll()
+        }
 
         MenuItem {
             text: i18n("Active") // qmllint disable

@@ -16,10 +16,12 @@ Audio capture starts off. **Stop all** on the routing page stops audio devices, 
 
 ### With a virtual cable
 
-A virtual cable gives you an intermediate playback device even on a laptop with just one pair of speakers. A separate driver such as [VB-CABLE](https://vb-audio.com/Cable/) is optional, supplied by its vendor and installed separately. Easy Effects does not install a driver or change your Windows default devices.
+A virtual cable gives you an intermediate playback device even on a laptop with just one pair of speakers. The standard **VB-CABLE** driver by **VB-Audio** is an independent optional package. It is donationware from [www.vb-cable.com](https://www.vb-cable.com/). Donations and license purchases are welcome. Read [VB-Audio’s terms](https://vb-audio.com/Services/licensing.htm) before use, particularly for professional deployment.
+
+Use **Routing → Set up a virtual cable** for the original ZIP and vendor site. If you choose to install it, extract the entire `Optional\VBCABLE_Driver_Pack46.zip`, review the vendor readme, run `VBCABLE_Setup_x64.exe` as administrator and reboot. Check your Windows playback and recording defaults after installing a driver. The Easy Effects setup and uninstaller do not install or remove drivers. Easy Effects does not change Windows default devices.
 
 1. In **Routing → Playback**, explicitly choose your physical headphones or speakers under **Listen on**.
-2. Under **Capture from**, select **Loopback · CABLE Input**. Turn on **Process playback**. Alternatively, capture **Input · CABLE Output** when assigning apps manually in Windows.
+2. Under **Capture from**, select **Loopback · CABLE Input** or choose **Use detected virtual cable** when available. Turn on **Process playback**. Alternatively, capture **Input · CABLE Output**. The app can match the playback side automatically when there is one unambiguous cable pair.
 3. For selected apps, play something in the app, then use **Players → App device** to route it to the loopback device. Alternatively, set the app's output to **CABLE Input** in Windows **Volume Mixer**.
 4. For all apps that follow the Windows default, choose **CABLE Input** as the default output in Windows Sound settings. Keep **Listen on** set to a specific physical device. Choose the physical device again in Windows before you close Easy Effects to get direct sound back.
 
@@ -37,7 +39,9 @@ Windows saves per-app device choices. Use **App device → Use Windows default**
 2. In **Routing → Microphone**, select the physical microphone and enable **Process microphone**. Windows must allow desktop apps to access the microphone.
 3. For local listening, wear headphones, start with a low monitor volume and enable **Monitor with headphones**. Leave monitoring off when using loudspeakers.
 4. To send processed audio to a call or recording, choose the playback end of a virtual cable under **Send audio to**. In the receiving app select that cable's recording end as its microphone. Set **Apps record from** to that recording end if using the **Recorders** device menu.
-5. Use **Include processed playback** only when you want to share your desktop mix too. Keep the receiving call out of the mix to avoid echo.
+5. Use **Include processed playback** only when you want to share your desktop mix too. Turn **Process microphone** off to share just the playback mix. While sharing, headphone monitoring is mixed after the output effects to avoid sending the mic twice. Keep the receiving call out of the mix to avoid echo.
+
+By default, an effect’s external sidechain can reuse a source you have already enabled. To let detectors or presets open other recording devices, enable **Allow effects to open additional sidechain inputs**. Echo cancellation uses a loopback reference from the listening device.
 
 Use two independent paths for simultaneous desktop capture and microphone export. Never send processed audio back to a device you are capturing. The app checks endpoint IDs and common cable pairs, but cannot detect every external mixer or physical connection.
 
@@ -66,6 +70,7 @@ The script verifies the MSYS2 base archive, installs the UCRT64 dependencies in 
 
 - `-WasapiTest` adds a silent integration test using the default playback device. It needs a working Windows audio service and an active output.
 - `-SkipPlugins` reuses a complete previous plugin build. `-SkipInstaller` omits NSIS.
+- `-WithoutCable` omits the independent optional VB-Audio ZIP.
 - `-MsysRoot C:\msys64` uses an existing prepared MSYS2 installation. Run `bash windows/build.sh dependencies` in its UCRT64 shell first. Only the default private installation is bootstrapped automatically.
 - If the MSVC redistributable directory is elsewhere, set `VCToolsRedistDir` to the MSVC redistributable version directory containing `x64\Microsoft.VC*.CRT`.
 
@@ -79,9 +84,11 @@ The test harness removes development directories from PATH, uses a Qt test profi
 
 ### Checking per-app controls
 
-Run `./build/w/bin/windows_session_test.exe` from an MSYS2 UCRT64 shell with the built DLLs on PATH. It creates a separate silent child with a nonpersistent playback session. It checks enumeration, mute, volume and the availability of the Windows endpoint interface. Passing `--test-assignment` additionally assigns the child to its current output, reads back the endpoint ID and removes the assignment. It only does this when the test program has no prior multimedia override. It never routes other applications.
+Run `./build/w/bin/windows_session_test.exe` from an MSYS2 UCRT64 shell with the built DLLs on PATH. It creates a separate silent child with a nonpersistent playback session. It checks enumeration, mute, volume and the availability of the Windows endpoint interface. Passing `--test-assignment` additionally assigns the child to its current output, reads back the endpoint ID and removes the assignment. It only does this when the test program has no prior multimedia override. It never routes other applications. A separate `--loopback` mode counts frames from a silent WASAPI stream on a spare non-default output with no active sessions. It ignores all sample values and skips recording devices.
 
 ## Source and notices
+
+The package includes `licenses\SOURCES.txt` with the build revision, external sources and package versions. To collect corresponding sources for a clean build, run `python windows/source_bundle.py dist/EasyEffects` from its matching Git checkout. This requires the original build inputs, Rust crate cache and MSYS2 keyring. It downloads about 1.5 GB of signed MSYS2 source packages. The resulting ZIP also includes the application source, build scripts, pinned effect sources, model and Rust crate archives. The independently supplied VB-Audio ZIP stays separate from the source bundle.
 
 [Windows fork and build scripts](https://github.com/T-R3x3r/easyeffects-windows) · [Upstream](https://github.com/wwmm/easyeffects) · [Third-party notices](THIRD-PARTY.md)
 

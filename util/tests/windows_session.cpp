@@ -54,6 +54,43 @@ int silentChild() {
   return 0;
 }
 
+// Exercise endpoint loopback only on a spare render device with no active
+// sessions. Supply silence and count frames without inspecting or recording
+// the mix. Do not select the default endpoint or any recording device.
+int loopback() {
+  const auto devices = endpoints();
+  const auto streams = sessions(devices);
+  for (const auto& device : devices) {
+    if (device.capture || device.isDefault || std::ranges::any_of(streams, [&](const Session& session) {
+          return session.endpoint == device.id && session.active;
+        })) continue;
+
+    Route route;
+    route.speakers = device.id;
+    route.sources.push_back({device.id, true});
+    Engine engine;
+    auto error = engine.start(route, [](std::span<Block>, Block&, Block& speakers, Block& send) {
+      speakers = {};
+      send = {};
+    });
+    if (!error.isEmpty()) {
+      std::fprintf(stderr, "Cannot open spare endpoint. %s\n", qPrintable(error));
+      continue;
+    }
+    for (int i = 0; i < 250 && !engine.failed() && engine.captured(0) < sampleRate; ++i) QThread::msleep(10);
+    const auto rendered = engine.processed();
+    const auto captured = engine.captured(0);
+    const bool success = !engine.failed() && rendered > 0 && captured >= sampleRate;
+    engine.stop();
+    std::printf("%s Silent loopback on a spare output. Rendered %llu frames and received %llu frames.\n",
+                success ? "PASS" : "FAIL", static_cast<unsigned long long>(rendered),
+                static_cast<unsigned long long>(captured));
+    return success ? 0 : 1;
+  }
+  std::fprintf(stderr, "No spare playback device available for loopback testing.\n");
+  return 2;
+}
+
 int verify(bool testAssignment) {
   QProcess child;
   child.start(QCoreApplication::applicationFilePath(), {"--silent-child"});
@@ -109,8 +146,9 @@ int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
   const auto result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   if (FAILED(result)) return 2;
-  const auto code = app.arguments().contains("--silent-child") ? silentChild()
-                                                                : verify(app.arguments().contains("--test-assignment"));
+  const auto args = app.arguments();
+  const auto code = args.contains("--silent-child") ? silentChild() :
+                    args.contains("--loopback") ? loopback() : verify(args.contains("--test-assignment"));
   CoUninitialize();
   return code;
 }

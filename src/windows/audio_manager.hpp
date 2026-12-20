@@ -31,6 +31,10 @@ class Manager : public QObject {
   Q_PROPERTY(bool microphone READ microphone WRITE setMicrophone NOTIFY routingChanged)
   Q_PROPERTY(bool resumeRoutes READ resumeRoutes WRITE setResumeRoutes NOTIFY routingChanged)
   Q_PROPERTY(bool running READ running NOTIFY statusChanged)
+  Q_PROPERTY(bool allowSidechains READ allowSidechains WRITE setAllowSidechains NOTIFY routingChanged)
+  Q_PROPERTY(QString sidechainWarning READ sidechainWarning NOTIFY statusChanged)
+  Q_PROPERTY(QString suggestedCable READ suggestedCable NOTIFY statusChanged)
+  Q_PROPERTY(QUrl cablePackage READ cablePackage CONSTANT)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
   Q_PROPERTY(QString error READ error NOTIFY statusChanged)
   Q_PROPERTY(QString fileName READ fileName NOTIFY statusChanged)
@@ -67,6 +71,11 @@ class Manager : public QObject {
   [[nodiscard]] bool microphone() const;
   [[nodiscard]] bool resumeRoutes() const;
   [[nodiscard]] bool running() const;
+  [[nodiscard]] bool allowSidechains() const;
+  [[nodiscard]] QString suggestedCable() const;
+  [[nodiscard]] QUrl cablePackage() const;
+  [[nodiscard]] QString sidechainWarning() const;
+  [[nodiscard]] uint64_t processedFrames() const;
   [[nodiscard]] bool outputActive() const;
   [[nodiscard]] bool inputActive() const;
   [[nodiscard]] QString status() const;
@@ -78,6 +87,7 @@ class Manager : public QObject {
   void setPlayback(bool enabled);
   void setMicrophone(bool enabled);
   void setResumeRoutes(bool enabled);
+  void setAllowSidechains(bool enabled);
 
   Q_INVOKABLE void playFile(const QUrl& url);
   Q_INVOKABLE void stopFile();

@@ -17,6 +17,11 @@ REPOS = {
     "DeepFilterNet": ("Rikorose/DeepFilterNet", "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b"),
     "HushMic": ("Fovty/HushMic", "11dd486d49c9377060b752497b6e0d462d1f8de0"),
 }
+# Separate, unmodified optional package. Never run the driver installer
+# from the build, packaging or Easy Effects setup programs.
+CABLE = ("VBCABLE_Driver_Pack46.zip",
+         "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip",
+         "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90")
 DOWNLOADS = {
     "lsp.tar.gz": (
         "https://github.com/lsp-plugins/lsp-plugins/releases/download/1.2.37/lsp-plugins-src-1.2.37.tar.gz",
@@ -63,14 +68,22 @@ def checkout(name, upstream, revision):
         subprocess.run([*git, "submodule", "update", "--init", "--depth=1", "dpf"], check=True)
 
 
-def main():
+def download_files(files):
     VENDOR.mkdir(parents=True, exist_ok=True)
-    for name, (url, digest) in DOWNLOADS.items():
+    for name, (url, digest) in files.items():
         dest = VENDOR / name
         if not dest.is_file():
-            subprocess.run(["curl.exe", "--fail", "--location", "--retry", "3", url, "--output", dest], check=True)
+            part = dest.with_suffix(dest.suffix + ".part")
+            subprocess.run(["curl.exe", "--fail", "--location", "--retry", "3", url, "--output", part], check=True)
+            if hashlib.sha256(part.read_bytes()).hexdigest() != digest:
+                raise RuntimeError(f"Checksum mismatch for {part}")
+            part.replace(dest)
         if hashlib.sha256(dest.read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"Checksum mismatch for {dest}")
+
+
+def main():
+    download_files(DOWNLOADS)
     for directory, archive in [("lsp", "lsp.tar.gz"), ("mda-lv2-1.2.10", "mda.tar.xz"),
                                ("zita-convolver-4.0.3", "zita.tar.bz2")]:
         dest = VENDOR / directory

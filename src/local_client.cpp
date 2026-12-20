@@ -38,7 +38,9 @@ LocalClient::LocalClient(QObject* parent) : QObject(parent), client(std::make_un
 
   auto path = QStandardPaths::writableLocation(sys_path) + "/" + tags::local_server::server_name;
 #else
-  const auto path = QStringLiteral("EasyEffects-%1").arg(qHash(QDir::homePath(), 0));
+  const auto path = QStringLiteral("EasyEffects-%1%2")
+                        .arg(qHash(QDir::homePath(), 0))
+                        .arg(QStandardPaths::isTestModeEnabled() ? "-test" : "");
 #endif
 
   client->connectToServer(path);

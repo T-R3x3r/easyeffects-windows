@@ -41,6 +41,15 @@ QVariantList deviceList(const std::vector<Endpoint>& devices, std::optional<bool
   return list;
 }
 
+QString cableName(const QString& name) {
+  const auto tag = name.section('(', 1).trimmed().toLower();
+  if (tag.contains("virtual cable") || tag.contains("virtual audio cable") || tag.contains("vb-audio cable") ||
+      tag.contains("vb-audio point") || tag.contains("vb-audio hi-fi")) {
+    return tag;
+  }
+  return {};
+}
+
 // A virtual cable has different endpoint IDs on the two ends of the same
 // wire. Reject the common paired devices as well as direct loopback cycles.
 bool feedback(const Endpoint* source, const Endpoint* destination) {
@@ -50,10 +59,8 @@ bool feedback(const Endpoint* source, const Endpoint* destination) {
   if (source->id == destination->id) {
     return true;
   }
-  auto adapter = [](const QString& name) { return name.section('(', 1).trimmed().toLower(); };
-  const auto tag = adapter(source->label);
-  return source->capture && (tag.contains("virtual cable") || tag.contains("virtual audio cable") ||
-                              tag.contains("vb-audio cable")) && tag == adapter(destination->label);
+  const auto tag = cableName(source->label);
+  return source->capture && !tag.isEmpty() && tag == cableName(destination->label);
 }
 }  // namespace
 
@@ -66,18 +73,37 @@ struct Manager::State {
   QHash<uint, Session> sessions;
   QHash<QString, uint> ids;
   uint lastId = 0;
+  bool sidechains = config.value("sidechains", false).toBool();
   bool resume = config.value("resume", false).toBool();
   bool playback = resume && config.value("playback", false).toBool();
   bool microphone = resume && config.value("microphone", false).toBool();
   QString feed = config.value("feed").toString();
   QString send = config.value("send").toString();
   QString micReturn = config.value("micReturn").toString();
-  QString lastOutput, lastInput, file, status, error, appMessage;
+  QString lastOutput, lastInput, file, status, error, appMessage, sidechainWarning;
   QTimer deferred, poll, check;
   std::mutex mutex;
   Graph graph;
   std::optional<Route> active;
   Engine engine;
+
+  const Endpoint* pair(const Endpoint* source) const {
+    if (!source) return nullptr;
+    const auto tag = cableName(source->label);
+    if (tag.isEmpty()) return nullptr;
+    const Endpoint* match = nullptr;
+    for (const auto& device : devices) {
+      if (device.capture == source->capture || cableName(device.label) != tag) continue;
+      if (match) return nullptr;  // Ambiguous. Require the user's choice.
+      match = &device;
+    }
+    return match;
+  }
+
+  const Endpoint* appOutput() const {
+    const auto* source = find(feed);
+    return source && source->capture ? pair(source) : source;
+  }
 
   const Endpoint* find(const QString& id) const {
     const auto it = std::ranges::find(devices, id, &Endpoint::id);
@@ -113,7 +139,7 @@ void Manager::start(EffectsBase* input, EffectsBase* output, TestSignals* genera
   d->generator = generator;
   const bool testing = QStandardPaths::isTestModeEnabled();
   if (testing) {
-    d->playback = d->microphone = d->resume = false;
+    d->playback = d->microphone = d->resume = d->sidechains = false;
     d->feed.clear();
     d->send.clear();
     d->micReturn.clear();
@@ -141,6 +167,7 @@ void Manager::start(EffectsBase* input, EffectsBase* output, TestSignals* genera
   }
   DbTestSignals::setEnable(false);
   DbStreamInputs::setListenToMic(false);
+  if (!d->resume) DbStreamOutputs::setLinkToVirtualSource(false);
   connect(generator, &TestSignals::testingChanged, this, &Manager::schedule);
   connect(DbTestSignals::self(), &DbTestSignals::enableChanged, this, &Manager::schedule);
   connect(DbStreamInputs::self(), &DbStreamInputs::listenToMicChanged, this, &Manager::schedule);
@@ -199,6 +226,7 @@ void Manager::configure() {
   Route route;
   Graph graph;
   QString problem;
+  d->sidechainWarning.clear();
   const auto* speakers = d->find(DbStreamOutputs::outputDevice());
   const auto* mic = d->find(DbStreamInputs::inputDevice());
   const auto* feed = d->find(d->feed);
@@ -206,7 +234,8 @@ void Manager::configure() {
   const auto monitor = DbStreamInputs::listenToMic();
   const bool useMic = d->microphone || monitor;
   const bool play = d->playback || monitor || !d->file.isEmpty() || d->generator->testing() || DbTestSignals::enable();
-  const bool transmit = d->microphone && !d->send.isEmpty();
+  const bool sharing = DbStreamOutputs::linkToVirtualSource() && play && !d->send.isEmpty();
+  const bool transmit = (d->microphone || sharing) && !d->send.isEmpty();
 
   if (play && (!speakers || speakers->capture)) {
     problem = tr("Select an available playback device.");
@@ -218,7 +247,7 @@ void Manager::configure() {
     problem = tr("The microphone destination is unavailable.");
   } else if (d->playback && feedback(feed, speakers)) {
     problem = tr("Choose different devices for playback capture and listening to avoid feedback.");
-  } else if (transmit && (feedback(mic, send) || (d->playback && feedback(feed, send)) ||
+  } else if (transmit && ((useMic && feedback(mic, send)) || (d->playback && feedback(feed, send)) ||
                           (play && send == speakers))) {
     problem = tr("The microphone destination would feed audio back into this route. Choose another device.");
   } else if (monitor && feedback(mic, speakers)) {
@@ -254,8 +283,11 @@ void Manager::configure() {
     }
     graph.generator = d->generator;
     graph.listenGain = monitor ? static_cast<float>(DbStreamInputs::listenToMicVolume()) : 0.F;
-    graph.monitorBeforeEffects = DbStreamInputs::listenToMicIncludesOutputEffects();
-    graph.sendPlayback = transmit && DbStreamOutputs::linkToVirtualSource();
+    // When sharing, mix the microphone into the monitor after processing.
+    // Including it before the output chain would send the mic twice.
+    graph.monitorBeforeEffects = !sharing && DbStreamInputs::listenToMicIncludesOutputEffects();
+    graph.sendPlayback = sharing;
+    graph.sendMicrophone = d->microphone;
 
     auto chain = [&](EffectsBase& effects, const QStringList& order, Graph::Chain& stages) {
       auto add = [&](PluginBase* plugin) {
@@ -275,7 +307,16 @@ void Manager::configure() {
         if (plugin->enable_probe && plugin->name == QStringLiteral("echo_canceller")) {
           sidechain = source(speakers);
         } else if (plugin->probe_device) {
-          sidechain = source(plugin->probe_device->isEmpty() ? mic : d->find(*plugin->probe_device));
+          const auto* probe = plugin->probe_device->isEmpty() ? mic : d->find(*plugin->probe_device);
+          // A preset with an external sidechain must not open another
+          // recording device implicitly. Existing sources may be reused.
+          if ((useMic && mic == probe) || (d->playback && feed == probe) || d->sidechains) {
+            sidechain = source(probe);
+          }
+          if (sidechain < 0) {
+            d->sidechainWarning = probe ? tr("Enable external sidechain inputs in Routing to use this effect's detector.")
+                                        : tr("Select an available sidechain input in the effect settings.");
+          }
         }
         stages.push_back({plugin, sidechain});
       };
@@ -310,10 +351,15 @@ void Manager::configure() {
     d->graph = std::move(graph);
   }
   if (wanted && !d->active) {
-    problem = d->engine.start(route, [this](std::span<Block> src, Block& player, Block& out, Block& tx) {
+    const bool silent = QStandardPaths::isTestModeEnabled();
+    problem = d->engine.start(route, [this, silent](std::span<Block> src, Block& player, Block& out, Block& tx) {
       std::unique_lock guard(d->mutex, std::try_to_lock);
       if (guard.owns_lock()) {
         d->graph.process(src, player, out, tx);
+        if (silent) {
+          out = {};
+          tx = {};
+        }
       }
     });
     if (problem.isEmpty()) {
@@ -329,6 +375,7 @@ void Manager::configure() {
     QStringList active;
     if (d->playback) active << tr("Playback");
     if (useMic) active << tr("Microphone");
+    if (sharing) active << tr("Sharing playback");
     if (!d->file.isEmpty()) active << fileName();
     if (d->generator->testing() || DbTestSignals::enable()) active << tr("Test signal");
     d->status = active.join(QStringLiteral(" + ")) + tr(" · 48 kHz");
@@ -351,6 +398,22 @@ QString Manager::appMessage() const { return d->appMessage; }
 bool Manager::playback() const { return d->playback; }
 bool Manager::microphone() const { return d->microphone; }
 bool Manager::resumeRoutes() const { return d->resume; }
+bool Manager::allowSidechains() const { return d->sidechains; }
+QString Manager::sidechainWarning() const { return d->sidechainWarning; }
+uint64_t Manager::processedFrames() const { return d->engine.processed(); }
+
+QUrl Manager::cablePackage() const {
+  const auto file = QCoreApplication::applicationDirPath() + "/Optional/VBCABLE_Driver_Pack46.zip";
+  return QFileInfo::exists(file) ? QUrl::fromLocalFile(file) : QUrl{};
+}
+
+QString Manager::suggestedCable() const {
+  for (const auto& device : d->devices) {
+    if (!device.capture && !cableName(device.label).isEmpty() && device.id != d->send &&
+        device.id != DbStreamOutputs::outputDevice() && d->pair(&device)) return device.id;
+  }
+  return {};
+}
 bool Manager::running() const { return d->active.has_value(); }
 bool Manager::outputActive() const { return d->active && !d->active->speakers.isEmpty(); }
 bool Manager::inputActive() const { return d->active && d->graph.microphone >= 0; }
@@ -363,6 +426,7 @@ void Manager::saveRoutes() {
   d->config.setValue("send", d->send);
   d->config.setValue("micReturn", d->micReturn);
   d->config.setValue("resume", d->resume);
+  d->config.setValue("sidechains", d->sidechains);
   d->config.setValue("playback", d->playback);
   d->config.setValue("microphone", d->microphone);
   Q_EMIT routingChanged();
@@ -379,6 +443,9 @@ void Manager::setFeed(const QString& value) {
 void Manager::setSendTo(const QString& value) {
   if (d->send != value) {
     d->send = value;
+    const auto* match = d->pair(d->find(value));
+    d->micReturn = match ? match->id : QString{};
+    if (value.isEmpty()) DbStreamOutputs::setLinkToVirtualSource(false);
     saveRoutes();
   }
 }
@@ -403,6 +470,13 @@ void Manager::setMicrophone(bool enabled) {
   }
   if (d->microphone != enabled) {
     d->microphone = enabled;
+    saveRoutes();
+  }
+}
+
+void Manager::setAllowSidechains(bool enabled) {
+  if (d->sidechains != enabled) {
+    d->sidechains = enabled;
     saveRoutes();
   }
 }
@@ -434,6 +508,7 @@ void Manager::stopAll() {
   d->playback = d->microphone = false;
   d->file.clear();
   d->generator->endTest();
+  DbStreamOutputs::setLinkToVirtualSource(false);
   DbTestSignals::setEnable(false);
   DbStreamInputs::setListenToMic(false);
   saveRoutes();
@@ -514,6 +589,7 @@ void Manager::updateSessions() {
     info.device_id = d->ids.value(device.id, d->lastId + 1);
     publish(device.id, info);
   }
+  const auto* playbackEndpoint = d->appOutput();
   d->sessions.clear();
   for (auto& session : sessions(d->devices)) {
     const auto* endpoint = d->find(session.endpoint);
@@ -534,7 +610,7 @@ void Manager::updateSessions() {
     info.mute = session.mute;
     info.n_volume_channels = std::max(endpoint->channels, 1);
     info.connected = endpoint->capture ? inputActive() && !d->active->send.isEmpty() && endpoint->id == d->micReturn
-                                       : outputActive() && d->playback && endpoint->id == d->feed;
+                                       : outputActive() && d->playback && endpoint == playbackEndpoint;
     publish(session.endpoint + '/' + session.id, info);
     d->sessions.insert(info.id, std::move(session));
   }
@@ -576,13 +652,14 @@ void Manager::routeStream(uint id, bool enable, bool reset) {
     return;
   }
   const bool input = device->capture;
+  const auto* playbackEndpoint = d->appOutput();
   const auto target = reset ? QString{} : input ? (enable ? d->micReturn : DbStreamInputs::inputDevice())
-                                               : (enable ? d->feed : DbStreamOutputs::outputDevice());
+                         : !enable ? DbStreamOutputs::outputDevice() : playbackEndpoint ? playbackEndpoint->id : QString{};
   const auto* selected = d->find(target);
   if (!reset && (!selected || selected->capture != input)) {
     d->appMessage = input ? tr("Select the recording end of a virtual cable in Audio routing first.")
                           : tr("Choose a loopback playback device in Audio routing or move the app in Volume Mixer.");
-  } else if (enable && (!running() || (input ? !d->microphone || d->send.isEmpty() : !d->playback))) {
+  } else if (enable && (!running() || (input ? d->active->send.isEmpty() : !d->playback))) {
     d->appMessage = tr("Start the corresponding route before moving an app.");
   } else {
     d->appMessage = routeApplication(it->pid, input, target);

@@ -26,6 +26,7 @@ struct Graph {
   float listenGain = 0;
   bool monitorBeforeEffects = false;
   bool sendPlayback = false;
+  bool sendMicrophone = false;
 
   static void run(const Chain& chain, Block& signal, std::span<Block> sources) {
     Block next, silence;
@@ -69,15 +70,10 @@ struct Graph {
     }
     run(outputs, speakers, sources);
     // Monitoring and sharing must not feed back into one another.
-    if (!monitorBeforeEffects && listenGain > 0) {
-      const auto microphoneOnly = send;
-      if (sendPlayback) {
-        send.mix(speakers, 1.F);
-      }
-      speakers.mix(microphoneOnly, listenGain);
-    } else if (sendPlayback) {
-      send.mix(speakers, 1.F);
-    }
+    const auto microphoneOnly = send;
+    if (!sendMicrophone) send = {};
+    if (sendPlayback) send.mix(speakers, 1.F);
+    if (!monitorBeforeEffects && listenGain > 0) speakers.mix(microphoneOnly, listenGain);
   }
 };
 }  // namespace win_audio

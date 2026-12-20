@@ -126,6 +126,7 @@ Kirigami.Page {
 
     Loader {
         id: presetsDialogLoader
+        objectName: "presetsDialogLoader"
         active: false
         asynchronous: true
 
@@ -196,6 +197,7 @@ Kirigami.Page {
                 helpfulAction: Qt.platform.os === "windows" ? routingAction : null
                 Kirigami.Action {
                     id: routingAction
+                    objectName: "setupRoutingAction"
                     icon.name: "audio-card-symbolic"
                     text: i18n("Audio routing")
                     onTriggered: {
@@ -868,11 +870,14 @@ Kirigami.Page {
                     },
                     Kirigami.Action {
                         text: i18n("Share audio") // qmllint disable
-                        tooltip: Qt.platform.os === "windows" ? i18n("Include processed playback in the microphone destination") : i18n("Send the processed desktop audio to the virtual source") // qmllint disable
+                        tooltip: Qt.platform.os !== "windows" ? i18n("Send the processed desktop audio to the virtual source")
+                            : PwManager.sendTo.length > 0 ? i18n("Include processed playback in the microphone destination")
+                            : i18n("Choose a destination under Routing → Microphone first")
                         icon.name: "emblem-shared-symbolic"
                         displayHint: Kirigami.DisplayHint.KeepVisible
                         visible: pageStreamsEffects.pageType === 0
                         checkable: true
+                        enabled: Qt.platform.os !== "windows" || PwManager.sendTo.length > 0
                         checked: DbStreamOutputs.linkToVirtualSource
                         onTriggered: {
                             if (checked !== DbStreamOutputs.linkToVirtualSource) {

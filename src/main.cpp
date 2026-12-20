@@ -551,7 +551,7 @@ int main(int argc, char* argv[]) {
 
   // Starting the local socket server
 
-  if (!QStandardPaths::isTestModeEnabled()) {
+  if (!QStandardPaths::isTestModeEnabled() || qEnvironmentVariable("EE_WINDOWS_TEST") == "ipc") {
     local_server->startServer();
   }
 

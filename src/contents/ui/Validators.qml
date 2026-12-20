@@ -27,7 +27,9 @@ QtObject {
     // strings without `/` or `\` (max 100 chars)
 
     readonly property RegularExpressionValidator validFileNameRegex: RegularExpressionValidator {
-        regularExpression: /^[^\\/]{1,100}$/
+        regularExpression: Qt.platform.os === "windows"
+            ? /^(?!(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$))(?!.*[ .]$)[^<>:"\/\\|?*\x00-\x1f]{1,100}$/i
+            : /^[^\\/]{1,100}$/
     }
 
     readonly property RegularExpressionValidator removeExtRegex: RegularExpressionValidator {

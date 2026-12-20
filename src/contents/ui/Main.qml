@@ -204,6 +204,8 @@ Kirigami.ApplicationWindow {
         function onStatusChanged() {
             if (DbMain.visiblePage !== 2 && PwManager.error.length)
                 appWindow.showStatus(PwManager.error, Kirigami.MessageType.Error);
+            else if (DbMain.visiblePage !== 2 && PwManager.sidechainWarning.length)
+                appWindow.showStatus(PwManager.sidechainWarning, Kirigami.MessageType.Warning);
         }
     }
 
@@ -310,6 +312,7 @@ Kirigami.ApplicationWindow {
 
     Loader {
         id: preferencesSheetLoader
+        objectName: "preferencesSheetLoader"
         active: false
         asynchronous: true
 
@@ -326,6 +329,7 @@ Kirigami.ApplicationWindow {
 
     ShortcutsSheet {
         id: shortcutsSheet
+        objectName: "shortcutsSheet"
     }
 
     Kirigami.PromptDialog {

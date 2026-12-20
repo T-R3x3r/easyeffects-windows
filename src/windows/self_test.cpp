@@ -2,7 +2,9 @@
 #include "self_test.hpp"
 #include <QDir>
 #include <QEventLoop>
+#include <QGuiApplication>
 #include <QImage>
+#include <QProcess>
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QTimer>
@@ -58,13 +60,13 @@ double energy(const Block& block) {
   return total;
 }
 
-bool writeWave(const QString& path, bool impulse = false) {
+bool writeWave(const QString& path, bool impulse = false, unsigned seconds = 1) {
   QFile file(path);
   if (!file.open(QIODevice::WriteOnly)) return false;
   QDataStream out(&file);
   out.setByteOrder(QDataStream::LittleEndian);
   const quint32 rate = impulse ? sampleRate : 44100;
-  const quint32 samples = impulse ? 4096 : rate;
+  const quint32 samples = impulse ? 4096 : rate * seconds;
   const quint32 size = samples * 2;
   out.writeRawData("RIFF", 4);
   out << quint32(36 + size);
@@ -105,13 +107,88 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
     check(!image.isNull() && image.save(dir.filePath(name + ".png")), "Window " + name);
   };
   check(!manager.running(), "No auto-started audio");
-  if (mode == "ui") {
+  if (mode == "ipc") {
+    auto command = [&](const QStringList& arguments) {
+      QProcess secondary;
+      secondary.start(QCoreApplication::applicationFilePath(), arguments);
+      for (int i = 0; i < 250 && secondary.state() != QProcess::NotRunning; ++i) waitForEvents(20);
+      check(secondary.state() == QProcess::NotRunning && secondary.exitStatus() == QProcess::NormalExit &&
+                secondary.exitCode() == 0, "Secondary instance " + arguments.join(' '));
+      waitForEvents(100);
+      return secondary.readAllStandardOutput().trimmed();
+    };
+    command({"--bypass", "1"});
+    check(DbMain::bypass(), "Set global bypass through the Windows named pipe");
+    check(command({"--bypass", "3"}) == "1", "Read global bypass");
+    command({"--bypass-toggle"});
+    check(!DbMain::bypass(), "Toggle global bypass");
+    check(command({"--bypass", "3"}) == "2", "Read toggled bypass");
+    check(!manager.running(), "Secondary instances do not open audio devices");
+  } else if (mode == "ui") {
     DbMain::setVisiblePage(0);
     DbStreamOutputs::setVisiblePage(1);
     grab("output");
+    check(window->findChild<QObject*>("trayIcon"), "System tray component loaded without showing an icon");
+    auto dialog = [&](const char* loaderName, const QString& label) {
+      auto* loader = window->findChild<QObject*>(loaderName);
+      if (loader) loader->setProperty("active", true);
+      QObject* item = nullptr;
+      for (int i = 0; loader && !item && i < 80; ++i) {
+        waitForEvents(25);
+        item = loader->property("item").value<QObject*>();
+      }
+      check(item, label + " dialog loaded");
+      if (!item) return;
+      if (label == "preferences") {
+        // Kirigami opens its desktop preferences in another QQuickWindow.
+        waitForEvents(450);
+        auto* config = qobject_cast<QQuickWindow*>(item->property("configViewItem").value<QObject*>());
+        check(config && config->isVisible() && config->grabWindow().save(dir.filePath("preferences.png")),
+              "Desktop preferences window opened");
+        if (config) config->close();
+      } else {
+        grab(label);
+        check(item->property("visible").toBool(), label + " dialog opened");
+        QMetaObject::invokeMethod(item, "close");
+      }
+      waitForEvents(250);
+      loader->setProperty("active", false);
+      waitForEvents(100);
+    };
+    // Never pop up a separate native preferences window during a silent run.
+    if (QGuiApplication::platformName() == "offscreen") dialog("preferencesSheetLoader", "preferences");
+    dialog("presetsDialogLoader", "presets");
+    DbStreamOutputs::setVisiblePage(0);
+    waitForEvents(300);
+    DbMain::setVisiblePage(1);
+    DbStreamInputs::setVisiblePage(0);
+    waitForEvents(300);
+    DbStreamInputs::setVisiblePage(1);
+    waitForEvents(200);
+    auto* action = window->findChild<QObject*>("setupRoutingAction");
+    check(action && QMetaObject::invokeMethod(action, "trigger"), "Open routing from the microphone effect page");
+    waitForEvents(350);
+    auto* micTabs = window->findChild<QObject*>("routingTabs");
+    check(micTabs && micTabs->property("currentIndex").toInt() == 1, "Routing opens the microphone tab");
+    window->setProperty("routingTab", 0);
+    DbMain::setVisiblePage(0);
+    DbStreamOutputs::setVisiblePage(1);
+    waitForEvents(300);
     DbMain::setVisiblePage(2);
     grab("routing");
     check(window->findChild<QObject*>("audioRouting"), "Windows audio routing page");
+    if (auto* help = window->findChild<QObject*>("cableHelp")) {
+      QMetaObject::invokeMethod(help, "open");
+      grab("cable");
+      check(help->property("visible").toBool(), "Optional cable setup instructions");
+      QMetaObject::invokeMethod(help, "close");
+      waitForEvents(250);
+    } else {
+      check(false, "Optional cable help");
+    }
+    const auto* picker = window->findChild<QObject*>("captureDevice");
+    check(picker && picker->property("count").toInt() == 1 + manager.sources().size(),
+          "Every Windows audio source is available in the picker");
     if (auto* tabs = window->findChild<QObject*>("routingTabs")) {
       tabs->setProperty("currentIndex", 1);
       grab("microphone");
@@ -192,7 +269,7 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
         result += energy(speakers);
         if (name == "deepfilternet") waitForEvents(5);
       }
-      check(std::isfinite(result), name + " finite stereo output, energy " + QString::number(result, 'f', 3));
+      check(std::isfinite(result) && result > 0.000001, name + " finite stereo output, energy " + QString::number(result, 'f', 3));
       if (name == "convolver") {
         check(plugin.property("kernelIsInitialized").toBool(), "Convolver loaded an impulse");
         check(std::abs(result / reference - 0.25) < 0.005, "Zita half-gain convolution");
@@ -237,6 +314,40 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
     check(input.get_plugins_map().size() == 2, "Independent microphone chain");
     DbStreamInputs::setPlugins({});
     check(input.get_plugins_map().empty(), "Retire microphone effects");
+    DbStreamInputs::setPlugins({"equalizer#0"});
+    auto& eq = *input.get_plugins_map().at("equalizer#0");
+    check(WindowsPluginTest::prepare(eq), "Independent input equalizer");
+    auto* micDb = db::Manager::self().get_plugin_db<DbEqualizer>(PipelineType::input, "equalizer#0");
+    micDb->setBypass(false);
+    micDb->setInputGain(0);
+    micDb->setOutputGain(-6);
+    std::array<Block, 2> sources{sine(0), sine(frames)};
+    Graph duet;
+    duet.microphone = 0;
+    duet.feed = 1;
+    duet.inputs.push_back({&eq});
+    duet.listenGain = 0.25F;
+    duet.sendMicrophone = true;
+    Block player, monitor, transmit;
+    duet.process(sources, player, monitor, transmit);
+    const auto gain = 10 * std::log10(energy(transmit) / energy(sources[0]));
+    check(std::abs(gain + 6) < 0.1, QString("Microphone EQ gain %1 dB").arg(gain));
+    auto expected = sources[1];
+    expected.mix(transmit, duet.listenGain);
+    check(monitor.left == expected.left && monitor.right == expected.right, "Independent microphone monitor gain");
+    duet.sendPlayback = true;
+    duet.process(sources, player, monitor, transmit);
+    // Compare the same block on both buses. The upstream EQ has state, so
+    // two consecutive calls with the same input are not sample-identical.
+    auto difference = monitor;
+    difference.mix(sources[1], duet.listenGain - 1.F);
+    difference.mix(transmit, -duet.listenGain);
+    check(energy(difference) < 1e-10 && energy(transmit) > 0.1, "Share desktop without recirculating monitor");
+    duet.sendMicrophone = false;
+    duet.process(sources, player, monitor, transmit);
+    check(transmit.left == sources[1].left && transmit.right == sources[1].right, "Sharing alone excludes the microphone");
+    micDb->setOutputGain(0);
+    DbStreamInputs::setPlugins({});
   } else if (mode == "wasapi" || mode == "preset") {
     DbMain::setVisiblePage(0);
     DbStreamOutputs::setVisiblePage(1);
@@ -254,7 +365,11 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
       const auto name = QStringLiteral("ee-test-") + QUuid::createUuid().toString(QUuid::Id128);
       DbStreamOutputs::setPlugins({key, "limiter#0", "stereo_tools#0"});
       const auto original = DbStreamOutputs::plugins();
+      check(!presets.add(PipelineType::output, "LPT1") && !presets.add(PipelineType::output, "A:UX"),
+            "Reject reserved Windows preset names");
       check(presets.add(PipelineType::output, name), "Save JSON preset");
+      check(!presets.renameLocalPresetFile(PipelineType::output, name, "CON.invalid"),
+            "Reject a reserved device basename on rename");
       settings->setOutputGain(3);
       DbStreamOutputs::setPlugins({"stereo_tools#0", key});
       check(presets.loadLocalPresetFile(PipelineType::output, name), "Load JSON preset");
@@ -271,7 +386,19 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
       presets.autoload(PipelineType::output, name, "WASAPI");
       waitForEvents(100);
       check(settings->outputGain() == -5, "Remove per-device autoload rule");
-      check(presets.remove(PipelineType::output, name), "Remove test preset");
+      const auto unicodeName = QStringLiteral("Kopfhörer 日本語 ") + name;
+      check(presets.renameLocalPresetFile(PipelineType::output, name, unicodeName), "Rename preset with Unicode");
+      QTemporaryDir exported;
+      check(exported.isValid() && presets.exportPresets(PipelineType::output,
+             QUrl::fromLocalFile(exported.path()).toString()), "Export presets to a Windows folder");
+      const auto jsonFile = exported.filePath(unicodeName + ".json");
+      check(QFileInfo::exists(jsonFile), "Preserve the Unicode filename on disk");
+      check(presets.remove(PipelineType::output, unicodeName), "Remove exported test preset");
+      check(presets.importPresets(PipelineType::output, {QUrl::fromLocalFile(jsonFile).toString()}),
+            "Import JSON preset");
+      check(presets.loadLocalPresetFile(PipelineType::output, unicodeName), "Load imported preset");
+      check(settings->outputGain() == -6, "Preserve imported parameters");
+      check(presets.remove(PipelineType::output, unicodeName), "Remove test preset");
     } else {
       QTemporaryDir temporary;
       Route route;
@@ -295,6 +422,33 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
         engine.stop();
         const auto gain = 10 * std::log10(after / before);
         check(before > 10 && std::abs(gain + 6) < 0.1, QString("Measured EQ gain %1 dB").arg(gain));
+
+        const auto longFile = temporary.filePath("live-edit.wav");
+        check(writeWave(longFile, false, 12), "Generate live-edit audio");
+        manager.playFile(QUrl::fromLocalFile(longFile));
+        waitForEvents(350);
+        check(manager.running() && manager.outputActive() && !manager.inputActive() &&
+                  manager.processedFrames() >= frames && manager.fileName() == "live-edit.wav",
+              "Start output only through the application manager");
+        const auto started = manager.processedFrames();
+        DbStreamOutputs::setPlugins({key, "compressor#0", "gate#0", "limiter#0"});
+        waitForEvents(300);
+        DbStreamOutputs::setPlugins({"gate#0", key, "limiter#0"});
+        waitForEvents(250);
+        DbMain::setBypass(true);
+        waitForEvents(100);
+        DbMain::setBypass(false);
+        waitForEvents(150);
+        check(manager.running() && manager.processedFrames() > started && manager.error().isEmpty(),
+              "Add, remove, reorder and bypass without interrupting the audio clock");
+        const auto edited = manager.processedFrames();
+        DbStreamOutputs::setPlugins({key});
+        waitForEvents(200);
+        check(manager.processedFrames() > edited && output.get_plugins_map().size() == 1,
+              "Safely retire active effect instances");
+        manager.stopAll();
+        check(!manager.running() && manager.fileName().isEmpty() && manager.processedFrames() == 0,
+              "Stop the audio callback and file worker");
       }
     }
     settings->setOutputGain(0);
@@ -302,7 +456,8 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
   } else {
     check(false, "Unknown test mode");
   }
-  waitForEvents(150);
+  if (mode == "ui") window->hide();
+  waitForEvents(250);
   qInfo() << "END TEST" << failures << "failures";
   return failures ? 1 : 0;
 }

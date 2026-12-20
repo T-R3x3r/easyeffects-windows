@@ -3,13 +3,14 @@
 import argparse
 import os
 import re
-import subprocess
 from pathlib import Path
 import shutil
 import struct
 import sys
 import zipfile
 
+from fetch import CABLE, download_files
+from inventory import cargo_dependencies, inventory
 from stage_plugins import stage_plugins
 
 
@@ -107,19 +108,7 @@ def copy_runtime(root, prefix):
 def rust_notices(notices, vendor):
     """Include license files for the exact crates used by the two DSP DLLs."""
     home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
-    crates = {}
-    for manifest, package in [(vendor / "DeepFilterNet/Cargo.toml", "deep-filter-ladspa"),
-                              (Path("windows/dpdfnet/Cargo.toml"), "ee-dpdfnet")]:
-        result = subprocess.run(
-            ["cargo", "tree", "--manifest-path", str(manifest), "--package", package, "--locked",
-             "--offline", "--prefix", "none", "--edges", "normal", "--format", "{p}|{l}|{r}"],
-            check=True, stdout=subprocess.PIPE, encoding="utf-8")
-        for line in result.stdout.splitlines():
-            item, separator, metadata = line.removesuffix(" (*)").partition("|")
-            if not separator or " (" in item or " v" not in item:
-                continue  # Local projects have their own notice directories.
-            name, version = item.split(" v", 1)
-            crates[f"{name}-{version}"] = metadata
+    crates = {f"{name}-{version}": metadata for name, version, _, metadata in cargo_dependencies(vendor)}
     if not crates:
         raise RuntimeError("Cargo produced no dependency inventory.")
     parts = []
@@ -150,6 +139,7 @@ def licenses(root, prefix, vendor):
                     shutil.copytree(file, target / file.name, dirs_exist_ok=True)
                 else:
                     shutil.copy2(file, target)
+    (notices / "SOURCES.txt").write_text(inventory(prefix, root, vendor), encoding="utf-8")
     rust_notices(notices, vendor)
     shutil.copy2("build/msys-packages.txt", notices)
     for name in ["README.md", "THIRD-PARTY.md"]:
@@ -174,6 +164,7 @@ def main():
     parser.add_argument("--prefix", type=Path, required=True, help="Absolute UCRT64 toolchain path")
     parser.add_argument("--output", type=Path, default=Path("dist/EasyEffects"))
     parser.add_argument("--zip", action="store_true")
+    parser.add_argument("--with-cable", action="store_true", help="Include the unmodified VB-Audio ZIP alongside the app")
     args = parser.parse_args()
     root = args.output.resolve()
     root.mkdir(exist_ok=True, parents=True)
@@ -183,6 +174,11 @@ def main():
     stage_plugins(args.vendor, root)
     copy_runtime(root, args.prefix)
     shutil.copytree(args.build / "locale", root / "data/locale", dirs_exist_ok=True)
+    if args.with_cable:
+        name, url, digest = CABLE
+        download_files({name: (url, digest)})
+        (root / "Optional").mkdir()
+        shutil.copy2(Path("build/vendor") / name, root / "Optional")
     licenses(root, args.prefix, args.vendor)
     uninstall_list(root)
     files = sorted(p for p in root.rglob("*") if p.is_file())

@@ -27,6 +27,11 @@ Exact revisions, archive URLs and SHA-256 values are in `windows/fetch.py`. Rust
 - [MSYS2 UCRT64](https://packages.msys2.org/), [MINGW-packages](https://github.com/msys2/MINGW-packages) and [MSYS2 source archives](https://repo.msys2.org/mingw/sources/) supply the compiler runtime and libraries, including miniaudio, FFTW, libebur128, LV2, Lilv, libbs2b, libmysofa, libsndfile, RNNoise, SoundTouch, SpeexDSP, WebRTC Audio Processing, libsamplerate, GSL and their dependencies. The inventory includes development packages as well as shipped components. The license directory can include additional notices for build tools.
 - The [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files) runtime files for ONNX Runtime are supplied under Microsoft's terms. Windows system components remain part of the OS.
 - [EarTrumpet](https://github.com/File-New-Project/EarTrumpet) documents the per-app endpoint selection interface used as a reference for the Windows implementation.
-- VB-CABLE is an optional third-party product of [VB-Audio](https://vb-audio.com/Cable/). No virtual cable or device driver ships with this fork.
+
+## Optional, separate VB-CABLE package
+
+VB-CABLE is by VB-Audio, copyright Vincent Burel, and comes from [www.vb-cable.com](https://www.vb-cable.com/). VB-CABLE is a donationware, all participations are welcome. [Support the project or purchase licenses](https://vb-audio.com/Cable/).
+
+The optional `VBCABLE_Driver_Pack46.zip` is the original unmodified package for independent installation. It is supplied alongside the app under [VB-Audio's own terms](https://vb-audio.com/Services/licensing.htm), separately from the GPL code. The ZIP includes the vendor readme and agreement. Professional distributors must check license requirements for deployments where end users cannot identify or support VB-CABLE. No paid cable variants are included. Easy Effects does not run the driver installer.
 
 When redistributing binaries, provide the complete corresponding sources for the exact build, including modifications, scripts and applicable third-party sources, with all required notices. A link to the moving development branch alone is insufficient.

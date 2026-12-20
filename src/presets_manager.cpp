@@ -28,6 +28,10 @@
 #include <qurl.h>
 #include <KLocalizedString>
 #include <QString>
+#ifdef _WIN32
+#include <QRegularExpression>
+#include <QSaveFile>
+#endif
 #include <algorithm>
 #include <exception>
 #include <filesystem>
@@ -94,6 +98,19 @@
 #include "voice_suppressor_preset.hpp"
 
 namespace presets {
+
+#ifdef _WIN32
+namespace {
+// Windows accepts some reserved device names even with an extension.
+// Validate in the backend too, including requests from the command line.
+bool validWindowsName(const QString& name) {
+  static const QRegularExpression invalid(
+      QStringLiteral(R"([<>:"/\\|?*\x00-\x1f]|[ .]$|^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$))"),
+      QRegularExpression::CaseInsensitiveOption);
+  return !name.isEmpty() && name.size() <= 250 && !invalid.match(name).hasMatch();
+}
+}  // namespace
+#endif
 
 Manager::Manager(QObject* parent)
     : QObject(parent),
@@ -272,6 +289,9 @@ auto Manager::load_blocklist(const PipelineType& pipeline_type, const nlohmann::
 }
 
 bool Manager::savePresetFile(const PipelineType& pipeline_type, const QString& name) {
+#ifdef _WIN32
+  if (!validWindowsName(name)) return false;
+#endif
   nlohmann::json json;
 
   std::filesystem::path output_file;
@@ -322,6 +342,7 @@ bool Manager::savePresetFile(const PipelineType& pipeline_type, const QString& n
     }
   }
 
+#ifndef _WIN32
   std::ofstream o(output_file);
 
   o << std::setw(4) << json << '\n';
@@ -333,6 +354,15 @@ bool Manager::savePresetFile(const PipelineType& pipeline_type, const QString& n
 
     return false;
   }
+#else
+  QSaveFile file(QString::fromStdWString(output_file.native()));
+  const auto data = json.dump(4) + '\n';
+  const auto length = static_cast<qint64>(data.size());
+  if (!file.open(QIODevice::WriteOnly) || file.write(data.data(), length) != length || !file.commit()) {
+    util::warning(file.errorString().toStdString());
+    return false;
+  }
+#endif
 
   util::debug(std::format("Saved preset: {}", output_file.string()));
 
@@ -340,7 +370,9 @@ bool Manager::savePresetFile(const PipelineType& pipeline_type, const QString& n
 }
 
 bool Manager::add(const PipelineType& pipeline_type, const QString& name) {
-  // This method assumes the filename is valid.
+#ifdef _WIN32
+  if (!validWindowsName(name)) return false;
+#endif
 
   for (const auto& p : dir_manager.getLocalPresetsPaths(pipeline_type)) {
     if (p.stem().string() == name.toStdString()) {
@@ -360,6 +392,9 @@ bool Manager::add(const PipelineType& pipeline_type, const QString& name) {
 }
 
 bool Manager::remove(const PipelineType& pipeline_type, const QString& name) {
+#ifdef _WIN32
+  if (!validWindowsName(name)) return false;
+#endif
   std::filesystem::path preset_file;
 
   const auto conf_dir =
@@ -371,7 +406,8 @@ bool Manager::remove(const PipelineType& pipeline_type, const QString& name) {
     return false;
   }
 
-  std::filesystem::remove(preset_file);
+  std::error_code error;
+  if (!std::filesystem::remove(preset_file, error)) return false;
 
   // Check if the removed name is the last local preset loaded.
   if (pipeline_type == PipelineType::output && DbMain::lastLoadedOutputCommunityPackage().isEmpty() &&
@@ -390,7 +426,9 @@ bool Manager::remove(const PipelineType& pipeline_type, const QString& name) {
 }
 
 bool Manager::renameLocalPresetFile(const PipelineType& pipeline_type, const QString& name, const QString& newName) {
-  // This method assumes the filename is valid.
+#ifdef _WIN32
+  if (!validWindowsName(name) || !validWindowsName(newName)) return false;
+#endif
 
   std::filesystem::path preset_file;
   std::filesystem::path new_file;
@@ -406,7 +444,12 @@ bool Manager::renameLocalPresetFile(const PipelineType& pipeline_type, const QSt
     return false;
   }
 
-  std::filesystem::rename(preset_file, new_file);
+  std::error_code error;
+  std::filesystem::rename(preset_file, new_file, error);
+  if (error) {
+    util::warning(error.message());
+    return false;
+  }
 
   util::debug(std::format("Renamed preset: {} to {}", preset_file.string(), new_file.string()));
 
@@ -538,6 +581,9 @@ auto Manager::load_preset_file(const PipelineType& pipeline_type, const std::fil
 }
 
 bool Manager::loadLocalPresetFile(const PipelineType& pipeline_type, const QString& name) {
+#ifdef _WIN32
+  if (!validWindowsName(name)) return false;
+#endif
   const auto conf_dir =
       (pipeline_type == PipelineType::output) ? dir_manager.userOutputDir() : dir_manager.userInputDir();
 
@@ -643,7 +689,12 @@ bool Manager::exportPresets(const PipelineType& pipeline_type, const QString& di
 
         const std::filesystem::path destination_file = output_path / preset_file.filename();
 
-        std::filesystem::copy(preset_file, destination_file, std::filesystem::copy_options::overwrite_existing);
+        std::error_code error;
+        std::filesystem::copy_file(preset_file, destination_file, std::filesystem::copy_options::overwrite_existing, error);
+        if (error) {
+          util::warning(error.message());
+          return false;
+        }
       }
     }
 
@@ -668,6 +719,9 @@ bool Manager::removeImpulseFile(const QString& filePath) {
 }
 
 bool Manager::renameImpulseFile(const QString& name, const QString& newName) {
+#ifdef _WIN32
+  if (!validWindowsName(name) || !validWindowsName(newName)) return false;
+#endif
   const std::vector<std::string> extensions = {ConvolverKernelManager::irs_ext, ConvolverKernelManager::sofa_ext};
 
   std::filesystem::path current_path;
@@ -700,7 +754,12 @@ bool Manager::renameImpulseFile(const QString& name, const QString& newName) {
 
   new_file.replace_extension(current_path.extension());
 
-  std::filesystem::rename(current_path, new_file);
+  std::error_code error;
+  std::filesystem::rename(current_path, new_file, error);
+  if (error) {
+    util::warning(error.message());
+    return false;
+  }
 
   util::debug(std::format("Renamed impulse: {} to {}", current_path.string(), new_file.string()));
 

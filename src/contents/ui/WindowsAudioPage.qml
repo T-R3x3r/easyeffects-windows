@@ -47,6 +47,48 @@ Kirigami.ScrollablePage {
         Controls.ToolTip.visible: hovered && displayText.length > 35
     }
 
+    Controls.Dialog {
+        id: cableHelp
+        objectName: "cableHelp"
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(540, parent.width - Kirigami.Units.gridUnit * 2)
+        modal: true
+        title: i18n("Set up a virtual cable")
+        standardButtons: Controls.Dialog.Close
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.largeSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: i18n("VB-CABLE by VB-Audio is an optional device driver. Use it to process desktop audio with one set of speakers or to send processed audio to a recording app.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: i18n("Extract the entire VB-CABLE ZIP. Run VBCABLE_Setup_x64.exe as administrator, follow its instructions and restart Windows. Then select your physical headphones or speakers under Listen on.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: i18n("VB-CABLE is donationware from www.vb-cable.com. You can support VB-Audio with a donation or license purchase.")
+            }
+            RowLayout {
+                Controls.Button {
+                    visible: PwManager.cablePackage.toString().length > 0
+                    text: i18n("Open VB-CABLE ZIP")
+                    icon.name: "archive-extract"
+                    onClicked: Qt.openUrlExternally(PwManager.cablePackage)
+                }
+                Controls.Button {
+                    text: i18n("VB-Audio website")
+                    icon.name: "internet-services"
+                    onClicked: Qt.openUrlExternally("https://vb-audio.com/Cable/")
+                }
+            }
+        }
+    }
+
     Dialogs.FileDialog {
         id: fileDialog
         title: i18n("Play through output effects")
@@ -103,6 +145,13 @@ Kirigami.ScrollablePage {
             type: Kirigami.MessageType.Error
         }
 
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: PwManager.sidechainWarning.length > 0
+            text: PwManager.sidechainWarning
+            type: Kirigami.MessageType.Warning
+        }
+
         Controls.TabBar {
             id: tabs
             objectName: "routingTabs"
@@ -143,7 +192,14 @@ Kirigami.ScrollablePage {
                         selected: PwManager.feed
                         onChosen: device => PwManager.feed = device
                     }
+                    Controls.Button {
+                        visible: tabs.currentIndex === 0 && PwManager.suggestedCable.length > 0 && !PwManager.feed.length
+                        text: i18n("Use detected virtual cable")
+                        icon.name: "audio-card-symbolic"
+                        onClicked: PwManager.feed = PwManager.suggestedCable
+                    }
                     Controls.Switch {
+                        objectName: "playbackSwitch"
                         visible: tabs.currentIndex === 0
                         text: i18n("Process playback")
                         checked: PwManager.playback
@@ -153,7 +209,9 @@ Kirigami.ScrollablePage {
                 }
                 Note {
                     visible: tabs.currentIndex === 0
-                    text: i18n("In Volume Mixer, send an app to an unused playback device. Choose that device under Capture from and your headphones or speakers under Listen on. The original audio also plays on the capture device.")
+                    text: PwManager.feed.length
+                        ? i18n("For one app, choose its output in Volume Mixer. For all apps that use the Windows default, set that default in Sound settings and choose your physical speakers explicitly under Listen on.")
+                        : i18n("Capture a spare output or virtual cable and listen on your headphones or speakers. The original sound also plays on the capture device.")
                 }
                 RowLayout {
                     visible: tabs.currentIndex === 0
@@ -162,6 +220,11 @@ Kirigami.ScrollablePage {
                         icon.name: "audio-volume-high-symbolic"
                         text: i18n("Volume Mixer")
                         onClicked: Qt.openUrlExternally("ms-settings:apps-volume")
+                    }
+                    Controls.Button {
+                        icon.name: "settings-configure"
+                        text: i18n("Sound settings")
+                        onClicked: Qt.openUrlExternally("ms-settings:sound")
                     }
                     Item { Layout.fillWidth: true }
                     Controls.Button {
@@ -238,6 +301,7 @@ Kirigami.ScrollablePage {
                         onChosen: device => PwManager.micReturn = device
                     }
                     Controls.Switch {
+                        objectName: "microphoneSwitch"
                         text: i18n("Process microphone")
                         checked: PwManager.microphone
                         onToggled: PwManager.microphone = checked
@@ -327,6 +391,15 @@ Kirigami.ScrollablePage {
             text: i18n("With one playback device, use a virtual cable. Send apps to CABLE Input, capture CABLE Output and listen on your regular speakers.")
         }
 
+        Controls.CheckBox {
+            visible: tabs.currentIndex !== 2
+            text: i18n("Allow effects to open additional sidechain inputs")
+            checked: PwManager.allowSidechains
+            onToggled: PwManager.allowSidechains = checked
+            Controls.ToolTip.text: i18n("External detectors can use recording devices selected in effects and presets.")
+            Controls.ToolTip.visible: hovered
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Controls.CheckBox {
@@ -337,9 +410,9 @@ Kirigami.ScrollablePage {
             Item { Layout.fillWidth: true }
             Controls.ToolButton {
                 icon.name: "internet-services"
-                text: i18n("Virtual cable info")
+                text: i18n("Set up a virtual cable")
                 visible: tabs.currentIndex !== 2
-                onClicked: Qt.openUrlExternally("https://vb-audio.com/Cable/")
+                onClicked: cableHelp.open()
             }
         }
     }

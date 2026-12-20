@@ -26,7 +26,7 @@ def main():
                QT_QPA_PLATFORM="windows" if args.native else "offscreen")
     if not args.native:
         env["QT_QUICK_BACKEND"] = "software"
-    modes = ["ui", "dsp", "preset"]
+    modes = ["ui", "dsp", "preset", "ipc"]
     if args.wasapi:
         modes.append("wasapi")
     failures = []
@@ -48,7 +48,8 @@ def main():
         errors = [line for line in report.splitlines() if any(token in line for token in (
             "FAIL ", "ReferenceError:", "TypeError:", "is not installed", "is not a type",
             "is unavailable", "Cannot assign", "Cannot read property", "Binding loop", "panicked at",
-            "Cannot parse", "Could not initialize", "Unable to assign", "module could not be loaded"))]
+            "Cannot parse", "Could not initialize", "Unable to assign", "module could not be loaded",
+            "failed to load component", "Property value set multiple times", "is not defined", "Cannot assign to"))]
         if mode == "dsp" and report.count("TEST EFFECT ") < 33:
             errors.append("Incomplete effect inventory")
         if code or "END TEST 0 failures" not in report or errors:

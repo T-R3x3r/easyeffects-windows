@@ -1098,6 +1098,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: showNativePluginUi
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Native window of effects") // qmllint disable
                     subtitle: i18n("Allows the native user interface of effects to be shown/hidden.") // qmllint disable
@@ -1111,6 +1112,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSpinBox {
                     id: lv2uiUpdateFrequency
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Update frequency") // qmllint disable
                     subtitle: i18n("Related to LV2 plugins.") // qmllint disable

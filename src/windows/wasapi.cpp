@@ -36,6 +36,7 @@ struct Engine::Impl {
     ma_device handle{};
     ma_device_id id{};
     AudioQueue<8192> queue;
+    std::atomic<uint64_t> captured{};
     bool initialized = false;
     bool master = false;
     bool secondary = false;
@@ -62,6 +63,7 @@ struct Engine::Impl {
         return;
       }
       if (device.master) {
+        if (in) device.captured.fetch_add(count, std::memory_order_relaxed);
         try {
           engine.processBlock(in, out);
         } catch (...) {
@@ -74,7 +76,9 @@ struct Engine::Impl {
       } else if (device.secondary) {
         device.queue.pop(out, count);
       } else if (in) {
-        device.queue.push(in, count);
+        if (device.queue.push(in, count)) {
+          device.captured.fetch_add(count, std::memory_order_relaxed);
+        }
       }
     }
 
@@ -295,6 +299,10 @@ bool Engine::ended() const {
 
 bool Engine::failed() const {
   return impl && impl->lost.load();
+}
+
+uint64_t Engine::captured(size_t index) const {
+  return impl && index < impl->inputs.size() ? impl->inputs[index]->captured.load() : 0;
 }
 
 uint64_t Engine::processed() const {
