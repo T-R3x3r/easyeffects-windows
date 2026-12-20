@@ -27,6 +27,7 @@ import org.kde.kirigamiaddons.delegates as Delegates
 
 Kirigami.Dialog {
     id: control
+    objectName: "effectPicker"
 
     required property var streamDB
 
@@ -40,6 +41,7 @@ Kirigami.Dialog {
 
     ListView {
         id: mainListView
+        objectName: "effectChoices"
 
         currentIndex: -1
         clip: true

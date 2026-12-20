@@ -486,6 +486,7 @@ Kirigami.Page {
                     Layout.alignment: Qt.AlignCenter
 
                     Controls.Button {
+                        objectName: "addEffectButton"
                         text: i18n("Add effect") // qmllint disable
                         display: DbMain.collapsePluginsList === true ? Controls.Button.IconOnly : Controls.Button.TextBesideIcon
                         icon.name: "list-add"

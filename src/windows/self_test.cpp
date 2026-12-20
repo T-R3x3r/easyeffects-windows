@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cmath>
 #include <numbers>
+#include <sndfile.h>
 #include "easyeffects_db_equalizer.h"
 #include "easyeffects_db_convolver.h"
 #include "easyeffects_db_deepfilternet.h"
@@ -68,6 +69,23 @@ double energy(const Block& block) {
     total += block.left[i] * block.left[i] + block.right[i] * block.right[i];
   }
   return total;
+}
+
+bool writeCompressed(const QString& path, int format) {
+  SF_INFO info{};
+  info.samplerate = 44100;
+  info.channels = 2;
+  info.format = format;
+  SNDFILE* file = sf_wchar_open(path.toStdWString().c_str(), SFM_WRITE, &info);
+  if (!file) return false;
+  std::array<float, 2 * frames> data{};
+  bool ok = true;
+  for (size_t n = 0; n < 128; ++n) {
+    auto signal = sine(n * frames);
+    signal.write(data.data());
+    if (sf_writef_float(file, data.data(), frames) != frames) ok = false;
+  }
+  return sf_close(file) == 0 && ok;
 }
 
 bool writeWave(const QString& path, bool impulse = false, unsigned seconds = 1) {
@@ -198,6 +216,28 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
     // Never pop up a separate native preferences window during a silent run.
     if (QGuiApplication::platformName() == "offscreen") dialog("preferencesSheetLoader", "preferences");
     dialog("presetsDialogLoader", "presets");
+    auto* addButton = visibleItem("addEffectButton");
+    check(addButton && QMetaObject::invokeMethod(addButton, "click"), "Open the Add effect picker");
+    for (int i = 0; i < 80 && !visibleItem("effectChoices"); ++i) waitForEvents(25);
+    auto* choices = visibleItem("effectChoices");
+    auto* effects = window->findChild<QObject*>("effectPicker");
+    if (choices && effects) {
+      check(choices->property("count").toInt() >= 33, "All effects offered in the picker");
+      choices->setProperty("currentIndex", 0);
+      grab("effects");
+      auto* delegate = choices->property("currentItem").value<QObject*>();
+      const auto name = delegate ? delegate->property("name").toString() : QString{};
+      check(delegate && !name.isEmpty() && QMetaObject::invokeMethod(delegate, "addFilter"),
+            "Add a plugin using the visible effect picker");
+      waitForEvents(250);
+      check(DbStreamOutputs::plugins() == QStringList{name + "#0"} && output.get_plugins_map().contains(name + "#0"),
+            "Picker selection creates the matching output processor");
+      QMetaObject::invokeMethod(effects, "close");
+      waitForEvents(250);
+      DbStreamOutputs::setPlugins({});
+    } else {
+      check(false, "Effect picker rendered");
+    }
     DbStreamOutputs::setVisiblePage(0);
     waitForEvents(300);
     DbMain::setVisiblePage(1);
@@ -527,6 +567,24 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
         const auto gain = 10 * std::log10(after / before);
         check(before > 10 && std::abs(gain + 6) < 0.1, QString("Measured EQ gain %1 dB").arg(gain));
 
+        for (const auto& [extension, format] : {
+                 std::pair{"flac", int(SF_FORMAT_FLAC) | int(SF_FORMAT_PCM_16)},
+                 std::pair{"mp3", int(SF_FORMAT_MPEG) | int(SF_FORMAT_MPEG_LAYER_III)}}) {
+          route.file = temporary.filePath(QStringLiteral("Audio 日本語.") + extension);
+          check(writeCompressed(route.file, format), QString("Encode a stereo %1 test file").arg(extension));
+          before = after = 0;
+          const auto result = engine.start(route, [&](std::span<Block> src, Block& player, Block& out, Block& send) {
+            before += energy(player);
+            graph.process(src, player, out, send);
+            after += energy(out);
+            out = {};
+          });
+          for (int i = 0; result.isEmpty() && i < 300 && !engine.ended() && !engine.failed(); ++i) waitForEvents(10);
+          const bool finished = result.isEmpty() && engine.ended() && !engine.failed();
+          engine.stop();
+          check(finished && before > 10 && std::abs(10 * std::log10(after / before) + 6) < 0.1,
+                QString("Decode %1 and measure the processed gain %2").arg(extension, result));
+        }
         const auto longFile = temporary.filePath("live-edit.wav");
         check(writeWave(longFile, false, 12), "Generate live-edit audio");
         manager.playFile(QUrl::fromLocalFile(longFile));
