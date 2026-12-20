@@ -1023,19 +1023,8 @@ Kirigami.ScrollablePage {
             position: Controls.ToolBar.Footer
             flat: true
             actions: [
-                Kirigami.Action {
-                    displayHint: Kirigami.DisplayHint.KeepVisible
-                    text: i18n("Show native window") // qmllint disable
-                    icon.name: "window-duplicate-symbolic"
-                    enabled: DbMain.showNativePluginUi
-                    checkable: true
-                    checked: multibandCompressorPage.pluginBackend ? multibandCompressorPage.pluginBackend.hasNativeUi() : false
-                    onTriggered: {
-                        if (checked)
-                            multibandCompressorPage.pluginBackend.showNativeUi();
-                        else
-                            multibandCompressorPage.pluginBackend.closeNativeUi();
-                    }
+                NativePluginAction {
+                    backend: multibandCompressorPage.pluginBackend
                 },
                 Kirigami.Action {
                     text: i18n("Stereo split") // qmllint disable

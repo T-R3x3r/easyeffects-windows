@@ -49,8 +49,9 @@ Use two independent paths for simultaneous desktop capture and microphone export
 
 - **Presets** saves and loads the upstream JSON format. Imported presets referencing impulse responses or noise models also need their original files. Set up per-device autoload rules again on Windows because WASAPI endpoint IDs differ from Linux node names.
 - Settings live under `%LOCALAPPDATA%\easyeffects`. Presets, impulses and user models use `%APPDATA%\easyeffects`. Uninstall preserves them.
-- Processing is stereo float at 48 kHz in 256-frame blocks. Shared mode converts device formats. Independent devices add buffering and can drift. Virtual cables and some effects add latency.
-- The package includes the audio engines needed by the 33 effects. The main Easy Effects controls are used for LV2 plugins. Separate Linux plugin editors, PipeWire graph tools, Linux portals and Linux device profiles are unavailable on Windows.
+- Processing is stereo float at 48 kHz in 256-frame blocks. Shared mode converts device formats. Independent devices add buffering and can drift. Virtual cables and some effects add latency. The footer shows the effects’ reported delay, excluding device and cable buffering.
+- All 33 effects have their regular Easy Effects controls. For a separate plugin window, enable **Preferences → Experimental Features → Native window of effects**, then choose **Show native window** on a supported effect. The 11 LSP effects and the ZaMaximX2 Maximizer include Windows editors. Close the editor to sync parameter changes back to Easy Effects. The Maximizer editor uses OpenGL.
+- Linux-only plugin windows, PipeWire graph tools, Linux portals and Linux device profiles are unavailable on Windows.
 - Windows exclusive-mode and protected streams may be unavailable to loopback. Windows does not provide a built-in Easy Effects virtual microphone or transparent system insert. The routing instructions above are required for other apps.
 - If a device disconnects, select an available device and click **Refresh**. Check Windows shared mode, the Volume Mixer and microphone privacy settings if audio does not start. If **Listen on** follows the Windows default, make sure that default is different from the capture device.
 
@@ -68,6 +69,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\build.ps1 -Job
 
 The script verifies the MSYS2 base archive, installs the UCRT64 dependencies in `build\msys64`, downloads pinned effect sources, applies the Windows patches, compiles the plugins and app, runs tests, and packages `dist\EasyEffects`, a ZIP, an NSIS installer and SHA-256 checksums. Existing output folders are preserved. A subsequent build uses a timestamped subdirectory. MSYS2 is rolling release, so toolchain versions may differ. The exact package inventory is written to `build\msys-packages.txt`.
 
+- `-NativeTest` uses the Windows Qt platform and tests the embedded LV2 editor windows in a desktop session. The default tests run offscreen.
+- `-SourceBundle` collects the sources matching a clean Git build alongside the binaries.
 - `-WasapiTest` adds a silent integration test using the default playback device. It needs a working Windows audio service and an active output.
 - `-SkipPlugins` reuses a complete previous plugin build. `-SkipInstaller` omits NSIS.
 - `-WithoutCable` omits the independent optional VB-Audio ZIP.
@@ -80,11 +83,11 @@ To check the portable build after extraction run
 python windows/check.py dist/EasyEffects --native --wasapi
 ```
 
-The test harness removes development directories from PATH, uses a Qt test profile, renders the app, exercises the effects and bypasses, imports a generated impulse and checks preset restoration. Logs and app-window images are saved under `build\windows-check`. The optional WASAPI test processes generated data and writes silence to the playback device. The test suite does not record your microphone or change other apps' Windows audio settings.
+The test harness removes development directories from PATH, uses a Qt test profile, checks the controls and bypass for each effect, imports a generated impulse, checks preset restoration, and sends commands to a running test instance. Logs and app-window images are saved under `build\windows-check`. The optional WASAPI test processes generated data and writes silence to the playback device. The test suite does not record your microphone or change other apps' Windows audio settings.
 
 ### Checking per-app controls
 
-Run `./build/w/bin/windows_session_test.exe` from an MSYS2 UCRT64 shell with the built DLLs on PATH. It creates a separate silent child with a nonpersistent playback session. It checks enumeration, mute, volume and the availability of the Windows endpoint interface. Passing `--test-assignment` additionally assigns the child to its current output, reads back the endpoint ID and removes the assignment. It only does this when the test program has no prior multimedia override. It never routes other applications. A separate `--loopback` mode counts frames from a silent WASAPI stream on a spare non-default output with no active sessions. It ignores all sample values and skips recording devices.
+Run `./build/w/bin/windows_session_test.exe` from an MSYS2 UCRT64 shell with the built DLLs on PATH. It creates a separate silent child with a nonpersistent playback session. It checks enumeration, mute, volume and the availability of the Windows endpoint interface. Passing `--test-assignment` additionally assigns the child to its current output, reads back the endpoint ID and removes the assignment. It only does this when the test program has no prior multimedia override. It never routes other applications. A separate `--loopback` mode counts frames from a silent WASAPI stream on a spare non-default output with no active sessions. It ignores all sample values and skips recording devices. With enough available outputs it exercises capture, monitoring and transmission with separate clocks.
 
 ## Source and notices
 

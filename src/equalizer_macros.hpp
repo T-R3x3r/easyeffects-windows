@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include <cmath>
+
 // NOLINTBEGIN(bugprone-macro-parentheses,cppcoreguidelines-macro-usage)
 #define BIND_BAND_PORT(settings_obj, key, getter, setter, onChangedSignal)                                         \
   {                                                                                                                \
@@ -41,9 +43,11 @@
     lv2_wrapper->set_control_port_value(key, linear_v);                                                         \
     lv2_wrapper->sync_funcs.emplace_back([this] {                                                               \
       const auto linear_v = lv2_wrapper->get_control_port_value(key);                                           \
-      const auto db_v =                                                                                         \
-          ((enforceLowerBound) & (linear_v == 0.0F)) ? util::minimum_db_d_level : util::linear_to_db(linear_v); \
-      settings_obj->setter(db_v);                                                                               \
+      const auto db_v = ((enforceLowerBound) && linear_v == 0.0F)                                               \
+                            ? util::minimum_db_d_level                                                          \
+                            : util::linear_to_db(static_cast<double>(linear_v));                                \
+      /* A float round trip must not push an unchanged gain below the settings minimum. */                      \
+      if (std::abs(db_v - settings_obj->getter()) > 1e-5) settings_obj->setter(db_v);                           \
     });                                                                                                         \
     connect(settings_obj, &onChangedSignal, [this] {                                                            \
       if (this == nullptr || settings_obj == nullptr || lv2_wrapper == nullptr) {                               \

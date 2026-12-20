@@ -446,6 +446,12 @@ PluginBase::PluginBase(std::string tag,
       return;
     }
 
+#ifdef _WIN32
+    if (lv2_wrapper->editor_closed()) {
+      closeNativeUi();
+      return;
+    }
+#endif
     lv2_wrapper->notify_ui();
     lv2_wrapper->update_ui();
   });
@@ -631,7 +637,16 @@ auto PluginBase::get_latency_seconds() -> float {
   return 0.0F;
 }
 
+#ifdef _WIN32
+bool PluginBase::nativeEditorAvailable() const {
+  return lv2_wrapper && lv2_wrapper->has_windows_editor();
+}
+#endif
+
 void PluginBase::showNativeUi() {
+#ifdef _WIN32
+  if (!nativeEditorAvailable()) return;
+#endif
   if (lv2_wrapper != nullptr && lv2_wrapper->found_plugin && !lv2_wrapper->has_instance()) {
     /**
      * The LV2 instance is only created once audio goes through the filter
@@ -656,6 +671,18 @@ void PluginBase::showNativeUi() {
 
   native_ui_timer->start();
 
+#ifdef _WIN32
+  // The DSP instance is set up on baseWorker. Queue the window creation
+  // behind that setup, then keep every HWND and idle call on the GUI thread.
+  QMetaObject::invokeMethod(baseWorker, [this] {
+    QMetaObject::invokeMethod(this, [this] {
+      if (!native_ui_timer->isActive() || !lv2_wrapper || lv2_wrapper->has_ui()) return;
+      lv2_wrapper->load_ui();
+      if (!lv2_wrapper->has_ui()) native_ui_timer->stop();
+      Q_EMIT nativeEditorChanged();
+    }, Qt::QueuedConnection);
+  }, Qt::QueuedConnection);
+#else
   // using invokeMethod to force this code to run in the base class
   // worker thread and avoid load in QML or main thread.
 
@@ -670,10 +697,18 @@ void PluginBase::showNativeUi() {
       Qt::QueuedConnection);
 
   // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+#endif
 }
 
 void PluginBase::closeNativeUi() {
   native_ui_timer->stop();
+#ifdef _WIN32
+  if (lv2_wrapper && lv2_wrapper->has_ui()) {
+    lv2_wrapper->native_ui_to_database();
+    lv2_wrapper->close_ui();
+  }
+  Q_EMIT nativeEditorChanged();
+#else
 
   // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
   QMetaObject::invokeMethod(
@@ -687,6 +722,7 @@ void PluginBase::closeNativeUi() {
       Qt::QueuedConnection);
 
   // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+#endif
 }
 
 void PluginBase::set_native_ui_update_frequency(const uint& value) {

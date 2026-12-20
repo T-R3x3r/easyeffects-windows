@@ -20,13 +20,18 @@ def main():
     system = Path(env["WINDIR"])
     env["PATH"] = str(system / "System32") + ";" + str(system)
     for name in list(env):
-        if name.startswith(("QT_", "QML", "LADSPA_", "LV2_", "KDE_", "XDG_")):
+        if name.startswith(("QT_", "QML", "QSG_", "LADSPA_", "LV2_", "KDE_", "XDG_")):
             env.pop(name)
     env.update(QT_LOGGING_TO_CONSOLE="1", QT_FORCE_STDERR_LOGGING="1", QML_DISABLE_DISK_CACHE="1",
                QT_QPA_PLATFORM="windows" if args.native else "offscreen")
-    if not args.native:
+    if args.native:
+        # Keep animation ticks running on the intentionally hidden window.
+        env["QSG_RENDER_LOOP"] = "basic"
+    else:
         env["QT_QUICK_BACKEND"] = "software"
     modes = ["ui", "dsp", "preset", "ipc"]
+    if args.native:
+        modes.append("editors")
     if args.wasapi:
         modes.append("wasapi")
     failures = []

@@ -24,7 +24,7 @@ case "$1" in
     cd build/vendor
     (
       cd lsp
-      make config FEATURES=lv2 PLATFORM=Windows ARCHITECTURE=x86_64
+      make config FEATURES="lv2 ui" PLATFORM=Windows ARCHITECTURE=x86_64
       make -j"$jobs"
       make install
     )
@@ -41,7 +41,7 @@ case "$1" in
     )
     (
       cd zam-plugins
-      make -C plugins/ZaMaximX2 -j"$jobs" lv2_dsp FILES_UI= HAVE_OPENGL=false
+      make -C plugins/ZaMaximX2 -j"$jobs" lv2_sep
       make -C dpf/utils/lv2-ttl-generator
       cd bin/ZaMaximX2.lv2
       ../../dpf/utils/lv2_ttl_generator.exe ZaMaximX2_dsp.dll

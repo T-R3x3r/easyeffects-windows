@@ -84,6 +84,8 @@ def main():
             z.write(src, "plugins/" + src.name)
         dpf = archive(args.vendor / "zam-plugins/dpf", "HEAD", "dpf")
         z.write(dpf, "plugins/dpf.tar.gz")
+        pugl = archive(args.vendor / "zam-plugins/dpf/dgl/src/pugl-upstream", "HEAD", "pugl-upstream")
+        z.write(pugl, "plugins/pugl-upstream.tar.gz")
         for name, (_, sha) in sorted(DOWNLOADS.items()):
             src = args.vendor / name
             verify(src, sha)

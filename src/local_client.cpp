@@ -50,41 +50,55 @@ LocalClient::LocalClient(QObject* parent) : QObject(parent), client(std::make_un
   }
 }
 
-void LocalClient::show_window() {
-  client->write(tags::local_server::show_window);
+void LocalClient::sendCommand(const char* data) {
+#ifdef _WIN32
+  // An overlapped pipe write can be cancelled if the secondary process
+  // exits immediately. Wait until the primary has consumed this request.
+  QByteArray message(data);
+  if (!message.endsWith('\n')) message.append('\n');
+  client->write(message);
   client->flush();
+  if (client->bytesAvailable() || client->waitForReadyRead(2000)) {
+    client->readAll();
+  } else {
+    util::warning("The Easy Effects service did not acknowledge the command.");
+  }
+#else
+  client->write(data);
+  client->flush();
+#endif
+}
+
+void LocalClient::show_window() {
+  sendCommand(tags::local_server::show_window);
 }
 
 void LocalClient::hide_window() {
-  client->write(tags::local_server::hide_window);
-  client->flush();
+  sendCommand(tags::local_server::hide_window);
 }
 
 void LocalClient::quit_app() {
-  client->write(tags::local_server::quit_app);
-  client->flush();
+  sendCommand(tags::local_server::quit_app);
 }
 
 void LocalClient::load_preset(PipelineType pipeline_type, std::string preset_name) {
   auto msg = std::format("{}:{}:{}\n", tags::local_server::load_preset,
                          (pipeline_type == PipelineType::input ? "input" : "output"), preset_name);
 
-  client->write(msg.c_str());
-  client->flush();
+  sendCommand(msg.c_str());
 }
 
 void LocalClient::setMicrophoneMonitoring(const bool& state) {
   auto msg = std::format("{}:{}\n", tags::local_server::microphone_monitoring, static_cast<int>(state));
 
-  client->write(msg.c_str());
-  client->flush();
+  sendCommand(msg.c_str());
 }
 
 auto LocalClient::getMicrophoneMonitoring() -> QString {
   client->write(tags::local_server::get_microphone_monitoring);
   client->flush();
 
-  if (client->waitForReadyRead(500)) {
+  if (client->bytesAvailable() || client->waitForReadyRead(2000)) {
     return QString::fromUtf8(client->readAll());
   }
 
@@ -92,22 +106,20 @@ auto LocalClient::getMicrophoneMonitoring() -> QString {
 }
 
 void LocalClient::toggleMicrophoneMonitoring() {
-  client->write(tags::local_server::toggle_microphone_monitoring);
-  client->flush();
+  sendCommand(tags::local_server::toggle_microphone_monitoring);
 }
 
 void LocalClient::setAudioSharing(const bool& state) {
   auto msg = std::format("{}:{}\n", tags::local_server::audio_sharing, static_cast<int>(state));
 
-  client->write(msg.c_str());
-  client->flush();
+  sendCommand(msg.c_str());
 }
 
 auto LocalClient::getAudioSharing() -> QString {
   client->write(tags::local_server::get_audio_sharing);
   client->flush();
 
-  if (client->waitForReadyRead(500)) {
+  if (client->bytesAvailable() || client->waitForReadyRead(2000)) {
     return QString::fromUtf8(client->readAll());
   }
 
@@ -115,22 +127,20 @@ auto LocalClient::getAudioSharing() -> QString {
 }
 
 void LocalClient::toggleAudioSharing() {
-  client->write(tags::local_server::toggle_audio_sharing);
-  client->flush();
+  sendCommand(tags::local_server::toggle_audio_sharing);
 }
 
 void LocalClient::setGlobalBypass(const bool& state) {
   auto msg = std::format("{}:{}\n", tags::local_server::global_bypass, static_cast<int>(state));
 
-  client->write(msg.c_str());
-  client->flush();
+  sendCommand(msg.c_str());
 }
 
 auto LocalClient::getGlobalBypass() -> QString {
   client->write(tags::local_server::get_global_bypass);
   client->flush();
 
-  if (client->waitForReadyRead(500)) {
+  if (client->bytesAvailable() || client->waitForReadyRead(2000)) {
     return QString::fromUtf8(client->readAll());
   }
 
@@ -138,8 +148,7 @@ auto LocalClient::getGlobalBypass() -> QString {
 }
 
 void LocalClient::toggleGlobalBypass() {
-  client->write(tags::local_server::toggle_global_bypass);
-  client->flush();
+  sendCommand(tags::local_server::toggle_global_bypass);
 }
 
 auto LocalClient::getLastLoadedPreset(PipelineType pipeline_type) -> QString {
@@ -149,7 +158,7 @@ auto LocalClient::getLastLoadedPreset(PipelineType pipeline_type) -> QString {
   client->write(msg.c_str());
   client->flush();
 
-  if (client->waitForReadyRead(500)) {
+  if (client->bytesAvailable() || client->waitForReadyRead(2000)) {
     return QString::fromUtf8(client->readAll());
   }
 

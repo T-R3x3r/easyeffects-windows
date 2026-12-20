@@ -65,7 +65,7 @@ def checkout(name, upstream, revision):
         if reverse.returncode:
             subprocess.run([*git, "apply", patch], check=True)
     if name == "zam-plugins":
-        subprocess.run([*git, "submodule", "update", "--init", "--depth=1", "dpf"], check=True)
+        subprocess.run([*git, "submodule", "update", "--init", "--recursive", "--depth=1", "dpf"], check=True)
 
 
 def download_files(files):

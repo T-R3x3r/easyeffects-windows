@@ -265,19 +265,8 @@ Kirigami.ScrollablePage {
             position: Controls.ToolBar.Footer
             flat: true
             actions: [
-                Kirigami.Action {
-                    displayHint: Kirigami.DisplayHint.KeepVisible
-                    text: i18n("Show native window") // qmllint disable
-                    icon.name: "window-duplicate-symbolic"
-                    enabled: DbMain.showNativePluginUi
-                    checkable: true
-                    checked: loudnessPage.pluginBackend ? loudnessPage.pluginBackend.hasNativeUi() : false
-                    onTriggered: {
-                        if (checked)
-                            loudnessPage.pluginBackend.showNativeUi();
-                        else
-                            loudnessPage.pluginBackend.closeNativeUi();
-                    }
+                NativePluginAction {
+                    backend: loudnessPage.pluginBackend
                 },
                 Kirigami.Action {
                     text: i18n("Clipping") // qmllint disable

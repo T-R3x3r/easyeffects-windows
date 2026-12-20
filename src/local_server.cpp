@@ -105,6 +105,13 @@ void LocalServer::onReadyRead() {
       continue;
     }
 
+#ifdef _WIN32
+    if (std::strncmp(buf, "get_", 4) != 0 && std::strncmp(buf, "set_property", 12) != 0) {
+      socket->write("ok\n");
+      socket->flush();
+    }
+#endif
+
     if (std::strcmp(buf, tags::local_server::quit_app) == 0) {
       Q_EMIT onQuitApp();
     } else if (std::strcmp(buf, tags::local_server::show_window) == 0) {

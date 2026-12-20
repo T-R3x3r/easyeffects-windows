@@ -123,6 +123,10 @@ Manager::Manager(QObject* parent) : QObject(parent), model_nodes(this), d(std::m
       d->error = tr("An audio device stopped. Check your devices, then click Refresh to reconnect.");
       d->status = tr("Stopped");
       Q_EMIT statusChanged();
+    } else if (d->engine.fileFailed()) {
+      stopFile();
+      d->appMessage = tr("Unable to decode the rest of the audio file.");
+      Q_EMIT appMessageChanged();
     } else if (d->engine.ended()) {
       stopFile();
     }
@@ -490,16 +494,26 @@ void Manager::setResumeRoutes(bool enabled) {
 
 void Manager::playFile(const QUrl& url) {
   if (url.isLocalFile()) {
-    d->file = url.toLocalFile();
-    if (d->active && d->active->file == d->file) {
-      d->engine.stop();
-      d->active.reset();
+    const auto file = url.toLocalFile();
+    if (outputActive()) {
+      const auto error = d->engine.replaceFile(file);
+      if (!error.isEmpty()) {
+        d->appMessage = error;
+        Q_EMIT appMessageChanged();
+        return;
+      }
+      d->active->file = file;
     }
+    d->file = file;
     schedule();
   }
 }
 
 void Manager::stopFile() {
+  if (d->active && !d->active->file.isEmpty()) {
+    d->engine.replaceFile({});
+    d->active->file.clear();
+  }
   d->file.clear();
   schedule();
 }

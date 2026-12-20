@@ -6,6 +6,8 @@ This is an **unofficial Windows x64 port** of [wwmm/easyeffects](https://github.
 
 Start with **Routing → Playback → Open audio** to hear a file through your output effects. For other applications, use a separate playback endpoint or virtual cable. Exporting a processed microphone to a recording app requires a virtual cable or equivalent device. The standard [VB-CABLE donationware](https://www.vb-cable.com/) package by VB-Audio is an optional, separate ZIP. Easy Effects never installs it.
 
+![Easy Effects for Windows processing a generated 1 kHz signal through its equalizer](windows/equalizer-windows.png)
+
 ## Upstream project
 
 <h2 align="center">

@@ -883,19 +883,8 @@ Kirigami.ScrollablePage {
             position: Controls.ToolBar.Footer
             flat: true
             actions: [
-                Kirigami.Action {
-                    displayHint: Kirigami.DisplayHint.KeepVisible
-                    text: i18n("Show native window") // qmllint disable
-                    icon.name: "window-duplicate-symbolic"
-                    enabled: DbMain.showNativePluginUi
-                    checkable: true
-                    checked: expanderPage.pluginBackend ? expanderPage.pluginBackend.hasNativeUi() : false
-                    onTriggered: {
-                        if (checked)
-                            expanderPage.pluginBackend.showNativeUi();
-                        else
-                            expanderPage.pluginBackend.closeNativeUi();
-                    }
+                NativePluginAction {
+                    backend: expanderPage.pluginBackend
                 },
                 Kirigami.Action {
                     text: i18n("Listen") // qmllint disable

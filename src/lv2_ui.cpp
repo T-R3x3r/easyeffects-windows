@@ -30,7 +30,9 @@
 #include <lv2/ui/ui.h>
 #include <lv2/urid/urid.h>
 #include <qtypes.h>
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -40,6 +42,9 @@
 #include "lilv/lilv.h"
 #include "lv2_wrapper.hpp"
 #include "util.hpp"
+#ifdef _WIN32
+#include "windows/editor_host.hpp"
+#endif
 
 namespace lv2 {
 
@@ -79,7 +84,7 @@ NativeUi::~NativeUi() {
 void NativeUi::load() {
   std::scoped_lock<std::mutex> lku(ui_mutex);
 
-  if (!wrapper->has_instance()) {
+  if (!wrapper->has_instance() || ui_handle) {
     return;
   }
 
@@ -91,6 +96,9 @@ void NativeUi::load() {
 
   LILV_FOREACH(uis, u, uis) {
     const LilvUI* ui = lilv_uis_get(uis, u);
+#ifdef _WIN32
+    if (!wrapper->is_windows_editor(ui)) continue;
+#endif
 
     std::string ui_uri = lilv_node_as_uri(lilv_ui_get_uri(ui));
 
@@ -99,7 +107,9 @@ void NativeUi::load() {
     const LilvNode* binary_node = lilv_ui_get_binary_uri(ui);
     const LilvNode* bundle_node = lilv_ui_get_bundle_uri(ui);
 
+    if (!binary_node || !bundle_node) continue;
     auto path = lilv_file_uri_parse(lilv_node_as_uri(binary_node), nullptr);
+    if (!path) continue;
 
     libhandle = dlopen(path, RTLD_NOW);
 
@@ -120,7 +130,7 @@ void NativeUi::load() {
     uint32_t index = 0U;
 
     while ((ui_descriptor = descfn(index++)) != nullptr) {
-      if (ui_descriptor->URI != ui_uri) {
+      if (!ui_descriptor->URI || ui_descriptor->URI != ui_uri || !ui_descriptor->extension_data) {
         continue;
       }
 
@@ -137,7 +147,7 @@ void NativeUi::load() {
 
       const LV2_Feature lv2_unmap_feature = {.URI = LV2_URID__unmap, .data = &lv2_unmap};
 
-      const auto rate = wrapper->get_rate();
+      const auto rate = static_cast<float>(wrapper->get_rate());
       const auto n_samples = wrapper->get_n_samples();
 
       auto options = std::to_array<LV2_Options_Option>({
@@ -189,7 +199,16 @@ void NativeUi::load() {
 
       const LV2_Feature idle_feature = {.URI = LV2_UI__idleInterface, .data = nullptr};
 
+#ifdef _WIN32
+      auto* title = lilv_plugin_get_name(wrapper->get_lilv_plugin());
+      host = std::make_unique<win_audio::EditorHost>(title ? QString::fromUtf8(lilv_node_as_string(title))
+                                                           : QStringLiteral("LV2"));
+      lilv_node_free(title);
+      const LV2_Feature parent_feature = {.URI = LV2_UI__parent, .data = host->parentHandle()};
+      const LV2_Feature resize_feature = {.URI = LV2_UI__resize, .data = &host->resizeFeature};
+#else
       const LV2_Feature parent_feature = {.URI = LV2_UI__parent, .data = nullptr};
+#endif
 
       const LV2_Feature fixed_size_feature = {.URI = LV2_UI__fixedSize, .data = nullptr};
 
@@ -209,6 +228,9 @@ void NativeUi::load() {
           &feature_instAccess,
           &idle_feature,
           &parent_feature,
+#ifdef _WIN32
+          &resize_feature,
+#endif
           &fixed_size_feature,
           &no_user_resize_feature,
           &make_resident_feature,
@@ -222,34 +244,50 @@ void NativeUi::load() {
 
       ui_handle = ui_descriptor->instantiate(
           ui_descriptor, wrapper->get_plugin_uri().c_str(), bundle_path,
-          +[](LV2UI_Controller controller, uint32_t port_index, uint32_t, uint32_t port_protocol, const void* buffer) {
-            auto wrapper = static_cast<Lv2Wrapper*>(controller);
-
-            for (auto& p : wrapper->ports) {
-              if (p.index == port_index && port_protocol == 0) {
-                p.value = *static_cast<const float*>(buffer);
-              }
-            }
+          +[](LV2UI_Controller controller, uint32_t index, uint32_t size, uint32_t protocol, const void* buffer) {
+            auto* wrapper = static_cast<Lv2Wrapper*>(controller);
+            if (protocol || !buffer || size != sizeof(float) || index >= wrapper->ports.size()) return;
+            auto& p = wrapper->ports[index];
+            if (p.type != PortType::TYPE_CONTROL || !p.is_input) return;
+            const auto v = *static_cast<const float*>(buffer);
+            if (std::isfinite(v)) p.publish(std::clamp(v, p.min, p.max));
           },
           wrapper, &widget, features.data());
 
       lilv_free(bundle_path);
 
+#ifdef _WIN32
+      if (ui_handle && !host->attach(widget)) {
+        util::warning(std::format("Could not embed the Windows LV2 editor for {}", ui_uri));
+        ui_descriptor->cleanup(ui_handle);
+        ui_handle = nullptr;
+      }
+#endif
       if (ui_handle && show_iface && show_iface->show(ui_handle) != 0) {
         util::warning(std::format("Failed to show UI for {}", ui_uri));
       }
 
       break;
     }
+    if (ui_handle) break;
+    dlclose(libhandle);
+    libhandle = nullptr;
+    ui_descriptor = nullptr;
+    idle_iface = nullptr;
+    show_iface = nullptr;
+#ifdef _WIN32
+    host.reset();
+#endif
   }
 
   lilv_uis_free(uis);
 
   // Initialize UI with current control values
-  if (ui_descriptor && ui_handle) {
+  if (ui_descriptor && ui_handle && ui_descriptor->port_event) {
     for (const auto& p : wrapper->ports) {
       if (p.type == PortType::TYPE_CONTROL) {
-        ui_descriptor->port_event(ui_handle, p.index, sizeof(float), 0, &p.value);
+        const auto value = p.current();
+        ui_descriptor->port_event(ui_handle, p.index, sizeof(float), 0, &value);
       }
     }
   }
@@ -264,7 +302,8 @@ void NativeUi::notify() {
 
   for (const auto& p : wrapper->ports) {
     if (p.type == PortType::TYPE_CONTROL && !p.is_input) {
-      ui_descriptor->port_event(ui_handle, p.index, sizeof(float), 0, &p.value);
+      const auto value = p.current();
+      ui_descriptor->port_event(ui_handle, p.index, sizeof(float), 0, &value);
     }
   }
 }
@@ -290,10 +329,14 @@ void NativeUi::close() {
     ui_descriptor->cleanup(ui_handle);
   }
 
+#ifdef _WIN32
+  host.reset();
+#endif
   if (libhandle) {
     dlclose(libhandle);
   }
 
+  idle_iface = nullptr;
   ui_handle = nullptr;
   ui_descriptor = nullptr;
   libhandle = nullptr;
@@ -303,7 +346,7 @@ void NativeUi::close() {
 void NativeUi::port_event(uint port_index, float value) {
   std::scoped_lock<std::mutex> lk(ui_mutex);
 
-  if (!ui_descriptor || !ui_handle) {
+  if (!ui_descriptor || !ui_handle || !ui_descriptor->port_event) {
     return;
   }
 
@@ -319,6 +362,12 @@ void NativeUi::sync_to_database() {
     func();
   }
 }
+
+#ifdef _WIN32
+bool NativeUi::editor_closed() const {
+  return host && host->wasClosed();
+}
+#endif
 
 bool NativeUi::has_ui() const {
   return ui_handle != nullptr;

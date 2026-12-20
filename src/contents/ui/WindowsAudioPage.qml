@@ -158,8 +158,8 @@ Kirigami.ScrollablePage {
             currentIndex: page.initialTab
             Layout.fillWidth: true
             Controls.TabButton { text: i18n("Playback") }
-            Controls.TabButton { text: i18n("Microphone") }
-            Controls.TabButton { text: i18n("Test signal") }
+            Controls.TabButton { objectName: "microphoneTab"; text: i18n("Microphone") }
+            Controls.TabButton { objectName: "signalTab"; text: i18n("Test signal") }
         }
 
         Controls.Frame {
@@ -377,6 +377,7 @@ Kirigami.ScrollablePage {
                         onValueModified: DbTestSignals.frequency = value
                     }
                     Controls.Switch {
+                        objectName: "testSignalSwitch"
                         text: i18n("Play test signal")
                         checked: DbTestSignals.enable
                         enabled: !TestTone.testing

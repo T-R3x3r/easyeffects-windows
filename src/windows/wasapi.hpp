@@ -77,10 +77,13 @@ class Engine {
   Engine& operator=(const Engine&) = delete;
   QString start(const Route& route, Process process);
   void stop();
+  QString replaceFile(const QString& path);
+  [[nodiscard]] bool fileFailed() const;
   [[nodiscard]] bool ended() const;
   [[nodiscard]] bool failed() const;
   [[nodiscard]] uint64_t processed() const;
   [[nodiscard]] uint64_t captured(size_t index) const;
+  [[nodiscard]] uint64_t transmitted() const;
 
  private:
   struct Impl;

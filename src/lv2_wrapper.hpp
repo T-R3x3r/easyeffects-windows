@@ -27,6 +27,7 @@
 #include <lv2/urid/urid.h>
 #include <QtTypes>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <functional>
 #include <limits>
@@ -57,7 +58,14 @@ struct Port {
 
   std::string symbol;
 
-  float value = 0.0F;  // Control value (if applicable)
+  // The DSP owns the float passed to LV2. The GUI and native plugin editor
+  // exchange values with it only at block boundaries. The vector is sized
+  // before making any port connections and never grows afterwards.
+  float dsp_value = 0.0F;
+  alignas(std::atomic_ref<float>::required_alignment) mutable float value = 0.0F;
+
+  [[nodiscard]] float current() const { return std::atomic_ref(value).load(std::memory_order_relaxed); }
+  void publish(float v) { std::atomic_ref(value).store(v, std::memory_order_relaxed); }
 
   float min = -std::numeric_limits<float>::infinity();
 
@@ -120,7 +128,7 @@ class Lv2Wrapper {
 
   void set_control_port_value(const std::string& symbol, const float& value);
 
-  auto get_control_port_value(const std::string& symbol) -> float;
+  auto get_control_port_value(const std::string& symbol) const -> float;
 
   auto has_instance() -> bool;
 
@@ -131,6 +139,11 @@ class Lv2Wrapper {
   void update_ui();
 
   auto has_ui() -> bool;
+#ifdef _WIN32
+  [[nodiscard]] bool has_windows_editor() const;
+  [[nodiscard]] bool is_windows_editor(const LilvUI* ui) const;
+  [[nodiscard]] bool editor_closed() const { return native_ui.editor_closed(); }
+#endif
 
   void close_ui();
 
@@ -176,8 +189,10 @@ class Lv2Wrapper {
 
   uint rate = 0U;
 
-  // Multiband compressor/gate use 1+8*7=57 control ports. Round up to 64.
-  std::array<std::pair<size_t, uint>, 64> control_ports_cache;
+  // Build once before the editor or audio callback can read these tables.
+  std::unordered_map<std::string, Port*> controls;
+  std::vector<Port*> inputs;
+  std::vector<Port*> outputs;
 
   struct {
     struct {

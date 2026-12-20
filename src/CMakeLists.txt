@@ -163,6 +163,7 @@ qt_add_qml_module(easyeffects
         contents/ui/MultibandGate.qml
         contents/ui/Main.qml
         contents/ui/MenuAddPlugins.qml
+        contents/ui/NativePluginAction.qml
         contents/ui/PageStreamsEffects.qml
         contents/ui/Pitch.qml
         ${audio_page}

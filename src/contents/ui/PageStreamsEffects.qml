@@ -630,6 +630,7 @@ Kirigami.Page {
 
             Controls.StackView {
                 id: pluginsStack
+                objectName: "pluginsStack"
 
                 Layout.fillHeight: true
                 Layout.fillWidth: true
@@ -895,6 +896,7 @@ Kirigami.Page {
                 actions: [
                     Kirigami.Action {
                         id: actionRateValue
+                        objectName: "actionRateValue"
 
                         // Sample rate
 
@@ -905,6 +907,7 @@ Kirigami.Page {
                     },
                     Kirigami.Action {
                         id: actionLatencyValue
+                        objectName: "actionLatencyValue"
 
                         // Latency
 
@@ -915,6 +918,7 @@ Kirigami.Page {
                     },
                     Kirigami.Action {
                         id: actionLevelValue
+                        objectName: "actionLevelValue"
 
                         // Global Level Meter
 
@@ -953,30 +957,26 @@ Kirigami.Page {
                 Timer {
                     id: sampleTimer
 
-                    property real leftValue: 0
-                    property real rightValue: 0
-
                     interval: DbMain.levelMetersLabelTimer
                     repeat: true
                     running: footerFrameAnimation.running
 
-                    onTriggered: {
-                        leftValue = footerFrameAnimation.leftValue;
-                        rightValue = footerFrameAnimation.rightValue;
-                    }
+                    onTriggered: footerFrameAnimation.refreshPeak = true
                 }
 
                 FrameAnimation {
                     id: footerFrameAnimation
 
                     property real timeDiff: 0
-                    property real leftValue: 0
-                    property real rightValue: 0
+                    property real leftValue: pageStreamsEffects.minLeftLevel
+                    property real rightValue: pageStreamsEffects.minRightLevel
+                    property bool refreshPeak: true
                     readonly property real invFps: 1.0 / DbMain.levelMetersFpsCap
 
                     running: pageStreamsEffects.pageType !== 2 && appWindow.visible && pipelineInstance.filtersLinked // qmllint disable
 
                     onRunningChanged: {
+                        refreshPeak = true;
                         pageStreamsEffects.pipelineInstance.setUpdateLevelMeters(running);
                     }
 
@@ -989,15 +989,18 @@ Kirigami.Page {
 
                         footerFrameAnimation.timeDiff = 0;
 
-                        leftValue = Number(pageStreamsEffects.pipelineInstance.getOutputLevelLeft());
-                        rightValue = Number(pageStreamsEffects.pipelineInstance.getOutputLevelRight());
-
-                        if (leftValue <= sampleTimer.leftValue || rightValue <= sampleTimer.rightValue) {
+                        // Draw the first reading even on silence. Hold peaks
+                        // independently so one quiet channel cannot freeze
+                        // the other channel, rate and latency indicators.
+                        const nextLeft = Number(pageStreamsEffects.pipelineInstance.getOutputLevelLeft());
+                        const nextRight = Number(pageStreamsEffects.pipelineInstance.getOutputLevelRight());
+                        if (!refreshPeak && nextLeft <= leftValue && nextRight <= rightValue)
                             return;
-                        }
-
-                        let left = leftValue > sampleTimer.leftValue ? leftValue : sampleTimer.leftValue;
-                        let right = rightValue > sampleTimer.rightValue ? rightValue : sampleTimer.rightValue;
+                        leftValue = refreshPeak ? nextLeft : Math.max(leftValue, nextLeft);
+                        rightValue = refreshPeak ? nextRight : Math.max(rightValue, nextRight);
+                        refreshPeak = false;
+                        let left = leftValue;
+                        let right = rightValue;
 
                         if (Number.isNaN(left) || left < pageStreamsEffects.minLeftLevel)
                             left = pageStreamsEffects.minLeftLevel;

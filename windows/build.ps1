@@ -6,6 +6,8 @@ param(
     [ValidateRange(1, 64)] [int] $Jobs = 3,
     [switch] $SkipPlugins,
     [switch] $WasapiTest,
+    [switch] $NativeTest,
+    [switch] $SourceBundle,
     [switch] $SkipInstaller,
     [switch] $WithoutCable,
     [string] $OutputDirectory = 'dist'
@@ -89,10 +91,14 @@ try {
     if (-not $WithoutCable) { $package += '--with-cable' }
     Invoke-BuildTool 'python.exe' $package
     $checks = @('windows/check.py',$env:EE_APP_DIR)
+    if ($NativeTest) { $checks += '--native' }
     if ($WasapiTest) { $checks += '--wasapi' }
     Invoke-BuildTool 'python.exe' $checks
     if (-not $SkipInstaller) {
         Invoke-BuildTool $bash @('-l','windows/build.sh','installer')
+    }
+    if ($SourceBundle) {
+        Invoke-BuildTool 'python.exe' @('windows/source_bundle.py',$env:EE_APP_DIR,'--prefix',"$MsysRoot\ucrt64")
     }
     Get-ChildItem -LiteralPath $artifacts -File | Where-Object Extension -In '.zip','.exe' |
         Get-FileHash -Algorithm SHA256 | ForEach-Object {

@@ -334,19 +334,8 @@ Kirigami.ScrollablePage {
                 position: Controls.ToolBar.Footer
                 flat: true
                 actions: [
-                    Kirigami.Action {
-                        displayHint: Kirigami.DisplayHint.KeepVisible
-                        text: i18n("Show native window") // qmllint disable
-                        icon.name: "window-duplicate-symbolic"
-                        enabled: DbMain.showNativePluginUi
-                        checkable: true
-                        checked: equalizerPage.pluginBackend ? equalizerPage.pluginBackend.hasNativeUi() : false
-                        onTriggered: {
-                            if (checked)
-                                equalizerPage.pluginBackend.showNativeUi();
-                            else
-                                equalizerPage.pluginBackend.closeNativeUi();
-                        }
+                    NativePluginAction {
+                        backend: equalizerPage.pluginBackend
                     },
                     Kirigami.Action {
                         text: i18n("Split channels") // qmllint disable

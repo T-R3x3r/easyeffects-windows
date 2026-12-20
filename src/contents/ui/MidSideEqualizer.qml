@@ -328,19 +328,8 @@ Kirigami.ScrollablePage {
                 position: Controls.ToolBar.Footer
                 flat: true
                 actions: [
-                    Kirigami.Action {
-                        displayHint: Kirigami.DisplayHint.KeepVisible
-                        text: i18n("Show native window") // qmllint disable
-                        icon.name: "window-duplicate-symbolic"
-                        enabled: DbMain.showNativePluginUi
-                        checkable: true
-                        checked: midsideEqualizerPage.pluginBackend ? midsideEqualizerPage.pluginBackend.hasNativeUi() : false
-                        onTriggered: {
-                            if (checked)
-                                midsideEqualizerPage.pluginBackend.showNativeUi();
-                            else
-                                midsideEqualizerPage.pluginBackend.closeNativeUi();
-                        }
+                    NativePluginAction {
+                        backend: midsideEqualizerPage.pluginBackend
                     },
                     Kirigami.Action {
                         text: i18n("Split mid/side") // qmllint disable

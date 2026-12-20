@@ -338,19 +338,8 @@ Kirigami.ScrollablePage {
                         presetsDialog.open();
                     }
                 },
-                Kirigami.Action {
-                    displayHint: Kirigami.DisplayHint.KeepVisible
-                    text: i18n("Show native window") // qmllint disable
-                    icon.name: "window-duplicate-symbolic"
-                    enabled: DbMain.showNativePluginUi
-                    checkable: true
-                    checked: reverbPage.pluginBackend ? reverbPage.pluginBackend.hasNativeUi() : false
-                    onTriggered: {
-                        if (checked)
-                            reverbPage.pluginBackend.showNativeUi();
-                        else
-                            reverbPage.pluginBackend.closeNativeUi();
-                    }
+                NativePluginAction {
+                    backend: reverbPage.pluginBackend
                 },
                 Kirigami.Action {
                     displayHint: Kirigami.DisplayHint.KeepVisible

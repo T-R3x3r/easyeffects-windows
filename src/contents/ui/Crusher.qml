@@ -249,19 +249,8 @@ Kirigami.ScrollablePage {
             position: Controls.ToolBar.Footer
             flat: true
             actions: [
-                Kirigami.Action {
-                    displayHint: Kirigami.DisplayHint.KeepVisible
-                    text: i18n("Show native window") // qmllint disable
-                    icon.name: "window-duplicate-symbolic"
-                    enabled: DbMain.showNativePluginUi
-                    checkable: true
-                    checked: crusherPage.pluginBackend ? crusherPage.pluginBackend.hasNativeUi() : false
-                    onTriggered: {
-                        if (checked)
-                            crusherPage.pluginBackend.showNativeUi();
-                        else
-                            crusherPage.pluginBackend.closeNativeUi();
-                    }
+                NativePluginAction {
+                    backend: crusherPage.pluginBackend
                 },
                 Kirigami.Action {
                     displayHint: Kirigami.DisplayHint.KeepVisible

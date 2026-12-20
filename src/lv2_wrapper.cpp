@@ -31,6 +31,7 @@
 #include <lv2/ui/ui.h>
 #include <lv2/urid/urid.h>
 #include <sys/types.h>
+#include <algorithm>
 #include <array>
 #include <climits>
 #include <cmath>
@@ -165,7 +166,7 @@ void Lv2Wrapper::create_ports() {
 
     // Save port default value
     if (!std::isnan(values[n])) {
-      port->value = values[n];
+      port->publish(values[n]);
     }
     // Save minimum and maximum values
     if (!std::isnan(minimum[n])) {
@@ -186,6 +187,8 @@ void Lv2Wrapper::create_ports() {
 
     if (lilv_port_is_a(plugin, lilv_port, lv2_ControlPort)) {
       port->type = lv2::PortType::TYPE_CONTROL;
+      controls.emplace(port->symbol, port);
+      (port->is_input ? inputs : outputs).push_back(port);
     } else if (lilv_port_is_a(plugin, lilv_port, lv2_AtomPort)) {
       port->type = lv2::PortType::TYPE_ATOM;
 
@@ -276,6 +279,7 @@ auto Lv2Wrapper::create_instance(const uint& rate) -> bool {
 
   const LV2_Feature lv2_unmap_feature = {.URI = LV2_URID__unmap, .data = &lv2_unmap};
 
+  const auto sample_rate = static_cast<float>(rate);
   auto options = std::to_array<LV2_Options_Option>({
       {
           .context = LV2_OPTIONS_INSTANCE,
@@ -283,7 +287,7 @@ auto Lv2Wrapper::create_instance(const uint& rate) -> bool {
           .key = map_urid(LV2_PARAMETERS__sampleRate),
           .size = sizeof(float),
           .type = map_urid(LV2_ATOM__Float),
-          .value = &rate,
+          .value = &sample_rate,
       },
       {
           .context = LV2_OPTIONS_INSTANCE,
@@ -377,7 +381,8 @@ auto Lv2Wrapper::get_instance() -> LilvInstance* {
 void Lv2Wrapper::connect_control_ports() {
   for (auto& p : ports) {
     if (p.type == PortType::TYPE_CONTROL) {
-      lilv_instance_connect_port(instance, p.index, &p.value);
+      p.dsp_value = p.current();
+      lilv_instance_connect_port(instance, p.index, &p.dsp_value);
     }
   }
 }
@@ -460,7 +465,9 @@ void Lv2Wrapper::activate() {
 
 void Lv2Wrapper::run() const {
   if (instance != nullptr) {
+    for (auto* p : inputs) p->dsp_value = p->current();
     lilv_instance_run(instance, n_samples);
+    for (auto* p : outputs) p->publish(p->dsp_value);
   }
 }
 
@@ -477,80 +484,26 @@ void Lv2Wrapper::deactivate() {
 }
 
 void Lv2Wrapper::set_control_port_value(const std::string& symbol, const float& value) {
-  auto found = false;
-
-  for (auto& p : ports) {
-    if (p.type == PortType::TYPE_CONTROL && p.symbol == symbol) {
-      if (!p.is_input) {
-        util::warning(std::format("{} port {} is not an input!", plugin_uri, symbol));
-
-        return;
-      }
-
-      ui_port_event(p.index, value);
-
-      // Check port bounds
-      if (value < p.min) {
-        // util::warning(plugin_uri + ": value " + util::to_string(value) + "
-        // is out of minimum limit for port " + p.symbol + " (" + p.name + ")");
-
-        p.value = p.min;
-      } else if (value > p.max) {
-        // util::warning(plugin_uri + ": value " + util::to_string(value) + "
-        // is out of maximum limit for port " + p.symbol + " (" + p.name + ")");
-
-        p.value = p.max;
-      } else {
-        p.value = value;
-      }
-
-      found = true;
-
-      break;
-    }
-  }
-
-  if (!found) {
+  const auto it = controls.find(symbol);
+  if (it == controls.end()) {
     util::warning(std::format("{} port symbol not found: {}", plugin_uri, symbol));
+    return;
   }
+  auto& p = *it->second;
+  if (!p.is_input) {
+    util::warning(std::format("{} port {} is not an input!", plugin_uri, symbol));
+    return;
+  }
+  if (!std::isfinite(value)) return;
+  const auto bounded = std::clamp(value, p.min, p.max);
+  p.publish(bounded);
+  ui_port_event(p.index, bounded);
 }
-auto Lv2Wrapper::get_control_port_value(const std::string& symbol) -> float {
-  size_t hash = std::hash<std::string>{}(symbol);
 
-  for (const auto& slot : control_ports_cache) {
-    // We use hash == 0 to mean the cache slot and all following are empty.
-    // We might get collisions with hash == 0, which is fine.
-    if (slot.first == 0) {
-      break;
-    }
-
-    if (slot.first != hash) {
-      continue;
-    }
-
-    // Ignore false positives.
-    const Port& p = ports[slot.second];
-    if (p.type == PortType::TYPE_CONTROL && p.symbol == symbol) {
-      return p.value;
-    }
-  }
-
-  for (const auto& p : ports) {
-    if (p.type == PortType::TYPE_CONTROL && p.symbol == symbol) {
-      // Add to cache.
-      for (auto& i : control_ports_cache) {
-        if (i.first == 0) {
-          i = std::pair<size_t, uint>(hash, p.index);
-          break;
-        }
-      }
-
-      return p.value;
-    }
-  }
-
+auto Lv2Wrapper::get_control_port_value(const std::string& symbol) const -> float {
+  const auto it = controls.find(symbol);
+  if (it != controls.end()) return it->second->current();
   util::warning(std::format("{} port symbol not found: {}", plugin_uri, symbol));
-
   return 0.0F;
 }
 
@@ -571,6 +524,30 @@ auto Lv2Wrapper::map_urid(const std::string& uri) -> LV2_URID {
 
   return static_cast<LV2_URID>(hash);
 }
+
+#ifdef _WIN32
+bool Lv2Wrapper::is_windows_editor(const LilvUI* ui) const {
+  auto* type = lilv_new_uri(world, LV2_UI__WindowsUI);
+  const bool supported = lilv_ui_is_a(ui, type);
+  lilv_node_free(type);
+  return supported;
+}
+
+bool Lv2Wrapper::has_windows_editor() const {
+  if (!plugin || !found_plugin) return false;
+  auto* uis = lilv_plugin_get_uis(plugin);
+  if (!uis) return false;
+  bool found = false;
+  LILV_FOREACH(uis, i, uis) {
+    if (is_windows_editor(lilv_uis_get(uis, i))) {
+      found = true;
+      break;
+    }
+  }
+  lilv_uis_free(uis);
+  return found;
+}
+#endif
 
 void Lv2Wrapper::load_ui() {
   native_ui.load();

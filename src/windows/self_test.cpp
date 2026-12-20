@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "self_test.hpp"
+#include <QApplication>
 #include <QDir>
+#include <QWidget>
 #include <QEventLoop>
 #include <QGuiApplication>
 #include <QImage>
 #include <QProcess>
+#include <QQmlEngine>
+#include <QQmlIncubationController>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QDataStream>
@@ -26,6 +31,10 @@
 // Block only the test thread, never the audio callback. Plugins create their
 // external instances on a private worker, so wait behind the queued setup.
 struct WindowsPluginTest {
+  static void writeBalance(PluginBase& plugin, float value) {
+    plugin.lv2_wrapper->set_control_port_value("bal", value);
+  }
+
   static bool prepare(PluginBase& plugin) {
     plugin.rate = win_audio::sampleRate;
     plugin.n_samples = win_audio::frames;
@@ -88,6 +97,16 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
   }
   const auto mode = qEnvironmentVariable("EE_WINDOWS_TEST");
   const auto dir = QDir(qEnvironmentVariable("EE_TEST_DIR", "."));
+  // A completely transparent, off-desktop native test window may not get
+  // regular vsync updates. Let Qt finish asynchronous toolbar delegates too.
+  QTimer render;
+  QObject::connect(&render, &QTimer::timeout, window, [window] {
+    if (auto* engine = qmlEngine(window)) {
+      if (auto* controller = engine->incubationController()) controller->incubateFor(8);
+    }
+    window->update();
+  });
+  render.start(25);
   qInfo() << "TEST PROFILE" << QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
   auto& manager = pw::Manager::self();
   qInfo() << "WASAPI enumeration" << manager.playbackDevices().size() << "render"
@@ -102,9 +121,18 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
     }
   };
   auto grab = [&](const QString& name) {
-    waitForEvents(450);
+    for (int i = 0; i < 10; ++i) {
+      waitForEvents(45);
+      if (i % 3 == 0) window->grabWindow();
+    }
     const auto image = window->grabWindow();
     check(!image.isNull() && image.save(dir.filePath(name + ".png")), "Window " + name);
+  };
+  auto visibleItem = [&](const char* name) -> QQuickItem* {
+    for (auto* item : window->findChildren<QQuickItem*>(name)) {
+      if (item->window() == window && item->isVisible()) return item;
+    }
+    return nullptr;
   };
   check(!manager.running(), "No auto-started audio");
   if (mode == "ipc") {
@@ -165,10 +193,10 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
     waitForEvents(300);
     DbStreamInputs::setVisiblePage(1);
     waitForEvents(200);
-    auto* action = window->findChild<QObject*>("setupRoutingAction");
-    check(action && QMetaObject::invokeMethod(action, "trigger"), "Open routing from the microphone effect page");
-    waitForEvents(350);
-    auto* micTabs = window->findChild<QObject*>("routingTabs");
+    auto* routing = visibleItem("routingButton");
+    check(routing && QMetaObject::invokeMethod(routing, "click"), "Open routing from the microphone effect page");
+    for (int i = 0; i < 80 && !visibleItem("routingTabs"); ++i) waitForEvents(25);
+    auto* micTabs = visibleItem("routingTabs");
     check(micTabs && micTabs->property("currentIndex").toInt() == 1, "Routing opens the microphone tab");
     window->setProperty("routingTab", 0);
     DbMain::setVisiblePage(0);
@@ -176,7 +204,7 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
     waitForEvents(300);
     DbMain::setVisiblePage(2);
     grab("routing");
-    check(window->findChild<QObject*>("audioRouting"), "Windows audio routing page");
+    check(visibleItem("audioRouting"), "Windows audio routing page");
     if (auto* help = window->findChild<QObject*>("cableHelp")) {
       QMetaObject::invokeMethod(help, "open");
       grab("cable");
@@ -186,14 +214,19 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
     } else {
       check(false, "Optional cable help");
     }
-    const auto* picker = window->findChild<QObject*>("captureDevice");
+    const auto* picker = visibleItem("captureDevice");
     check(picker && picker->property("count").toInt() == 1 + manager.sources().size(),
           "Every Windows audio source is available in the picker");
-    if (auto* tabs = window->findChild<QObject*>("routingTabs")) {
-      tabs->setProperty("currentIndex", 1);
-      grab("microphone");
-      tabs->setProperty("currentIndex", 2);
-      grab("signal");
+    if (auto* tabs = visibleItem("routingTabs")) {
+      const auto select = [&](const char* button, int index, const char* panel, const char* name) {
+        auto* item = visibleItem(button);
+        check(item && QMetaObject::invokeMethod(item, "click"), QStringLiteral("Click ") + button);
+        grab(name);
+        check(tabs->property("currentIndex").toInt() == index && visibleItem(panel) && !visibleItem("captureDevice"),
+              QStringLiteral("Displayed panel ") + name);
+      };
+      select("microphoneTab", 1, "microphoneSwitch", "microphone");
+      select("signalTab", 2, "testSignalSwitch", "signal");
     } else {
       check(false, "Routing tabs");
     }
@@ -212,6 +245,49 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
       check(!manager.running() && !manager.error().isEmpty(), "Loopback feedback protection");
       manager.stopAll();
       manager.setFeed({});
+    }
+  } else if (mode == "editors") {
+    check(QGuiApplication::platformName() == "windows", "Native Windows window system");
+    if (QGuiApplication::platformName() == "windows") {
+      DbMain::setVisiblePage(0);
+      DbStreamOutputs::setVisiblePage(1);
+      const auto names = tags::plugin_name::Model::self().getBaseNames();
+      QStringList expected{"compressor", "delay", "equalizer", "expander", "filter", "gate", "limiter",
+                           "loudness", "maximizer", "midside_equalizer", "multiband_compressor", "multiband_gate"};
+      for (const auto& name : names) {
+        const auto key = name + "#0";
+        DbStreamOutputs::setPlugins({key});
+        DbStreamOutputs::setVisiblePlugin(key);
+        waitForEvents(60);
+        auto& plugin = *output.get_plugins_map().at(key);
+        if (!plugin.nativeEditorAvailable()) continue;
+        expected.removeAll(name);
+        qInfo().noquote() << "TEST EDITOR" << name;
+        plugin.showNativeUi();
+        for (int i = 0; i < 100 && !plugin.hasNativeUi(); ++i) waitForEvents(25);
+        check(plugin.hasNativeUi(), name + " native Windows editor child");
+        waitForEvents(150);
+        if (name == "equalizer" && plugin.hasNativeUi()) {
+          auto* settings = db::Manager::self().get_plugin_db<DbEqualizer>(PipelineType::output, key);
+          settings->setBalance(0);
+          WindowsPluginTest::writeBalance(plugin, 25);
+          for (auto* editor : QApplication::topLevelWidgets()) {
+            if (editor->objectName() == "windowsPluginEditor") editor->close();
+          }
+          for (int i = 0; i < 80 && plugin.hasNativeUi(); ++i) waitForEvents(25);
+          check(!plugin.hasNativeUi(), "Close native editor through its window");
+          check(settings->balance() == 25, "Synchronize editor controls back to Easy Effects");
+          settings->setBalance(0);
+          plugin.showNativeUi();
+          for (int i = 0; i < 100 && !plugin.hasNativeUi(); ++i) waitForEvents(25);
+          check(plugin.hasNativeUi(), "Reopen editor after window close");
+        }
+        plugin.closeNativeUi();
+        waitForEvents(50);
+        check(!plugin.hasNativeUi(), name + " close editor");
+      }
+      check(expected.isEmpty(), "Windows editor inventory" + (expected.isEmpty() ? QString{} : " missing " + expected.join(", ")));
+      DbStreamOutputs::setPlugins({});
     }
   } else if (mode == "dsp" || mode.startsWith("plugin-")) {
     DbMain::setVisiblePage(0);
@@ -232,6 +308,10 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
         continue;
       }
       auto& plugin = *map.at(key);
+      auto* stack = visibleItem("pluginsStack");
+      auto* page = stack ? stack->property("currentItem").value<QObject*>() : nullptr;
+      check(page && page->property("name").toString() == key && page->property("pluginBackend").value<QObject*>() == &plugin,
+            name + " effect controls bound to the processing instance");
       QTemporaryDir temporary;
       QString ir;
       if (name == "convolver") {
@@ -430,7 +510,34 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
         check(manager.running() && manager.outputActive() && !manager.inputActive() &&
                   manager.processedFrames() >= frames && manager.fileName() == "live-edit.wav",
               "Start output only through the application manager");
+        DbStreamOutputs::setVisiblePlugin(key);
+        check(output.property("filtersLinked").toBool(), "WASAPI connected to the output meters");
+        waitForEvents(450);
+        grab("processing");
+        auto* rateLabel = window->findChild<QObject*>("actionRateValue");
+        auto* levelLabel = window->findChild<QObject*>("actionLevelValue");
+        check(rateLabel && rateLabel->property("text").toString().contains("48"), "Live sample-rate display");
+        check(levelLabel && !levelLabel->property("text").toString().isEmpty(), "Live stereo level display");
         const auto started = manager.processedFrames();
+        manager.playFile(QUrl::fromLocalFile(temporary.filePath("missing.wav")));
+        check(manager.running() && manager.fileName() == "live-edit.wav", "Reject missing file without disturbing playback");
+        manager.playFile(QUrl::fromLocalFile(longFile));
+        waitForEvents(120);
+        check(manager.processedFrames() > started, "Replace preview without restarting WASAPI");
+        if (QGuiApplication::platformName() == "windows") {
+          plugin.showNativeUi();
+          for (int i = 0; i < 100 && !plugin.hasNativeUi(); ++i) waitForEvents(25);
+          const auto beforeEditing = manager.processedFrames();
+          for (int value = -32; value <= 32; ++value) {
+            settings->setBalance(value);
+            waitForEvents(4);
+          }
+          check(plugin.hasNativeUi() && manager.processedFrames() > beforeEditing, "Edit live LV2 controls");
+          WindowsPluginTest::writeBalance(plugin, -25);
+          plugin.closeNativeUi();
+          check(!plugin.hasNativeUi() && settings->balance() == -25, "Keep live editor changes on close");
+          settings->setBalance(0);
+        }
         DbStreamOutputs::setPlugins({key, "compressor#0", "gate#0", "limiter#0"});
         waitForEvents(300);
         DbStreamOutputs::setPlugins({"gate#0", key, "limiter#0"});
@@ -456,8 +563,10 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
   } else {
     check(false, "Unknown test mode");
   }
-  if (mode == "ui") window->hide();
+  waitForEvents(300);
+  window->hide();
   waitForEvents(250);
+  render.stop();
   qInfo() << "END TEST" << failures << "failures";
   return failures ? 1 : 0;
 }

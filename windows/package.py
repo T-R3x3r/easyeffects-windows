@@ -128,7 +128,8 @@ def licenses(root, prefix, vendor):
     shutil.copy2("LICENSE", root / "LICENSE.txt")
     notices = root / "licenses"
     shutil.copytree(prefix / "share/licenses", notices / "MSYS2", dirs_exist_ok=True)
-    for project in ("lsp", "calf", "fat1.lv2", "rakarrack-plus", "zam-plugins", "mda-lv2-1.2.10",
+    for project in ("lsp", "calf", "fat1.lv2", "rakarrack-plus", "zam-plugins", "zam-plugins/dpf",
+                    "zam-plugins/dpf/dgl/src/pugl-upstream", "mda-lv2-1.2.10",
                     "DeepFilterNet", "HushMic", "zita-convolver-4.0.3", "onnxruntime-win-x64-1.32.0"):
         source = vendor / project
         target = notices / project

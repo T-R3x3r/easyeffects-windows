@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <thread>
 #include "audio_queue.hpp"
 
@@ -30,13 +31,75 @@ void Block::mix(const Block& other, float gain) {
   }
 }
 
+namespace {
+// A decoder can be replaced while a live route is running. Construct and
+// destroy it away from the render callback so I/O never blocks the devices.
+struct FilePlayer {
+  ma_decoder decoder{};
+  AudioQueue<65536> fileQueue;
+  std::jthread reader;
+  std::atomic<bool> eof{}, finished{}, failed{};
+  unsigned draining = 0, quiet = 0;
+  bool initialized = false;
+
+  ~FilePlayer() {
+    if (reader.joinable()) {
+      reader.request_stop();
+      reader.join();
+    }
+    if (initialized) ma_decoder_uninit(&decoder);
+  }
+
+  bool open(const QString& path) {
+    const auto config = ma_decoder_config_init(ma_format_f32, 2, sampleRate);
+    initialized = ma_decoder_init_file_w(path.toStdWString().c_str(), &config, &decoder) == MA_SUCCESS;
+    if (initialized) reader = std::jthread([this](std::stop_token token) { readFile(token); });
+    return initialized;
+  }
+
+  void read(float* buffer, bool live, bool previousQuiet) {
+    if (fileQueue.pop(buffer, frames, false) || !eof) return;
+    // Keep clocking delayed samples and reverb after a file finishes.
+    // Live routes continue on their own once the preview is removed.
+    draining += frames;
+    quiet = previousQuiet ? quiet + frames : 0;
+    if (live || (draining >= sampleRate / 2 && quiet >= sampleRate / 8) || draining >= sampleRate * 8) {
+      finished = true;
+    }
+  }
+
+  void readFile(std::stop_token token) {
+    constexpr size_t chunk = 2048;
+    std::array<float, 2 * chunk> data{};
+    while (!token.stop_requested()) {
+      ma_uint64 n = 0;
+      const auto result = ma_decoder_read_pcm_frames(&decoder, data.data(), chunk, &n);
+      if (result != MA_SUCCESS && result != MA_AT_END) {
+        failed = true;
+        return;
+      }
+      while (n && !fileQueue.push(data.data(), n)) {
+        if (token.stop_requested()) {
+          return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(8));
+      }
+      if (result == MA_AT_END || n == 0) {
+        eof = true;
+        return;
+      }
+    }
+  }
+};
+}  // namespace
+
 struct Engine::Impl {
   struct Device {
     Impl* engine;
     ma_device handle{};
     ma_device_id id{};
     AudioQueue<8192> queue;
-    std::atomic<uint64_t> captured{};
+    std::atomic<uint64_t> transferred{};
     bool initialized = false;
     bool master = false;
     bool secondary = false;
@@ -63,7 +126,7 @@ struct Engine::Impl {
         return;
       }
       if (device.master) {
-        if (in) device.captured.fetch_add(count, std::memory_order_relaxed);
+        if (in || engine.send.get() == &device) device.transferred.fetch_add(count, std::memory_order_relaxed);
         try {
           engine.processBlock(in, out);
         } catch (...) {
@@ -74,10 +137,11 @@ struct Engine::Impl {
           }
         }
       } else if (device.secondary) {
-        device.queue.pop(out, count);
+        const auto written = device.queue.pop(out, count);
+        device.transferred.fetch_add(written, std::memory_order_relaxed);
       } else if (in) {
         if (device.queue.push(in, count)) {
-          device.captured.fetch_add(count, std::memory_order_relaxed);
+          device.transferred.fetch_add(count, std::memory_order_relaxed);
         }
       }
     }
@@ -118,16 +182,15 @@ struct Engine::Impl {
 
   ma_context context{};
   bool initialized{};
-  std::atomic<bool> closing{}, lost{}, eof{}, finished{};
+  std::atomic<bool> closing{}, lost{};
   std::atomic<uint64_t> samples{};
   std::vector<std::unique_ptr<Device>> inputs;
   std::vector<Block> blocks;
   std::unique_ptr<Device> speakers, send;
   Process callback;
-  ma_decoder decoder{};
-  bool decoding{};
-  AudioQueue<65536> fileQueue;
-  std::jthread reader;
+  std::mutex playerMutex;
+  std::unique_ptr<FilePlayer> player;
+  bool previousQuiet = false;
 
   ~Impl() {
     closing = true;
@@ -139,39 +202,23 @@ struct Engine::Impl {
     speakers.reset();
     send.reset();
     inputs.clear();
-    if (reader.joinable()) {
-      reader.request_stop();
-      reader.join();
-    }
-    if (decoding) {
-      ma_decoder_uninit(&decoder);
-    }
+    player.reset();
     if (initialized) {
       ma_context_uninit(&context);
     }
   }
 
-  void readFile(std::stop_token token) {
-    constexpr size_t chunk = 2048;
-    std::array<float, 2 * chunk> data{};
-    while (!token.stop_requested()) {
-      ma_uint64 n = 0;
-      const auto result = ma_decoder_read_pcm_frames(&decoder, data.data(), chunk, &n);
-      if (result != MA_SUCCESS && result != MA_AT_END) {
-        lost = true;
-        return;
-      }
-      while (n && !fileQueue.push(data.data(), n)) {
-        if (token.stop_requested()) {
-          return;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(8));
-      }
-      if (result == MA_AT_END || n == 0) {
-        eof = true;
-        return;
-      }
+  QString replaceFile(const QString& path) {
+    std::unique_ptr<FilePlayer> next;
+    if (!path.isEmpty()) {
+      next = std::make_unique<FilePlayer>();
+      if (!next->open(path)) return QStringLiteral("Unable to open this audio file. Try a WAV, MP3 or FLAC file.");
     }
+    {
+      std::scoped_lock lock(playerMutex);
+      player.swap(next);
+    }
+    return {};
   }
 
   void processBlock(const float* input, float* output) {
@@ -185,13 +232,20 @@ struct Engine::Impl {
       }
     }
     Block file, monitor, transmit;
-    if (decoding) {
-      if (fileQueue.pop(scratch.data(), frames, false) == 0 && eof) {
-        finished = true;
+    bool draining = false;
+    {
+      std::unique_lock lock(playerMutex, std::try_to_lock);
+      if (lock.owns_lock() && player) {
+        player->read(scratch.data(), !inputs.empty(), previousQuiet);
+        file.read(scratch.data());
+        draining = player->draining > 0;
       }
-      file.read(scratch.data());
     }
     callback(blocks, file, monitor, transmit);
+    if (draining) {
+      const auto quiet = [](float s) { return std::abs(s) < 0.0001F; };
+      previousQuiet = std::ranges::all_of(monitor.left, quiet) && std::ranges::all_of(monitor.right, quiet);
+    }
     if (speakers) {
       monitor.write(output);
     }
@@ -214,14 +268,7 @@ struct Engine::Impl {
       return QStringLiteral("WASAPI could not start. Check the Windows Audio service.");
     }
     initialized = true;
-    if (!route.file.isEmpty()) {
-      const auto config = ma_decoder_config_init(ma_format_f32, 2, sampleRate);
-      if (ma_decoder_init_file_w(route.file.toStdWString().c_str(), &config, &decoder) != MA_SUCCESS) {
-        return QStringLiteral("Unable to open this audio file. Try a WAV, MP3 or FLAC file.");
-      }
-      decoding = true;
-      reader = std::jthread([this](std::stop_token token) { readFile(token); });
-    }
+    if (const auto error = replaceFile(route.file); !error.isEmpty()) return error;
     auto failure = [&result](const QString& name) {
       return QStringLiteral("%1 failed (%2). Check the device, shared mode and Windows privacy settings.")
           .arg(name, QString::fromUtf8(ma_result_description(result)));
@@ -293,8 +340,16 @@ void Engine::stop() {
   impl.reset();
 }
 
+QString Engine::replaceFile(const QString& path) {
+  return impl ? impl->replaceFile(path) : QStringLiteral("The audio engine is stopped.");
+}
+
+bool Engine::fileFailed() const {
+  return impl && impl->player && impl->player->failed.load();
+}
+
 bool Engine::ended() const {
-  return impl && impl->finished.load();
+  return impl && impl->player && impl->player->finished.load();
 }
 
 bool Engine::failed() const {
@@ -302,7 +357,11 @@ bool Engine::failed() const {
 }
 
 uint64_t Engine::captured(size_t index) const {
-  return impl && index < impl->inputs.size() ? impl->inputs[index]->captured.load() : 0;
+  return impl && index < impl->inputs.size() ? impl->inputs[index]->transferred.load() : 0;
+}
+
+uint64_t Engine::transmitted() const {
+  return impl && impl->send ? impl->send->transferred.load() : 0;
 }
 
 uint64_t Engine::processed() const {

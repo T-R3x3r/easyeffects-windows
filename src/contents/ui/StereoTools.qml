@@ -405,19 +405,8 @@ Kirigami.ScrollablePage {
             position: Controls.ToolBar.Footer
             flat: true
             actions: [
-                Kirigami.Action {
-                    displayHint: Kirigami.DisplayHint.KeepVisible
-                    text: i18n("Show native window") // qmllint disable
-                    icon.name: "window-duplicate-symbolic"
-                    enabled: DbMain.showNativePluginUi
-                    checkable: true
-                    checked: stereoToolsPage.pluginBackend ? stereoToolsPage.pluginBackend.hasNativeUi() : false
-                    onTriggered: {
-                        if (checked)
-                            stereoToolsPage.pluginBackend.showNativeUi();
-                        else
-                            stereoToolsPage.pluginBackend.closeNativeUi();
-                    }
+                NativePluginAction {
+                    backend: stereoToolsPage.pluginBackend
                 },
                 Kirigami.Action {
                     displayHint: Kirigami.DisplayHint.KeepVisible

@@ -51,6 +51,8 @@ class PluginBase : public QObject {
 
 #ifdef _WIN32
   friend struct WindowsPluginTest;
+  Q_PROPERTY(bool nativeEditorAvailable READ nativeEditorAvailable CONSTANT)
+  Q_PROPERTY(bool nativeEditorOpen READ hasNativeUi NOTIFY nativeEditorChanged)
 #endif
   Q_PROPERTY(bool updateLevelMeters MEMBER updateLevelMeters NOTIFY updateLevelMetersChanged)
   Q_PROPERTY(bool packageInstalled MEMBER packageInstalled NOTIFY packageInstalledChanged)
@@ -124,8 +126,8 @@ class PluginBase : public QObject {
    * report 0 db in the initial stage (when nothing is playing), so 0.0F is
    * more suitable for this purpose.
    */
-  float input_peak_left = 0.0F, input_peak_right = 0.0F;
-  float output_peak_left = 0.0F, output_peak_right = 0.0F;
+  std::atomic<float> input_peak_left = 0.0F, input_peak_right = 0.0F;
+  std::atomic<float> output_peak_left = 0.0F, output_peak_right = 0.0F;
 
   bool got_null_left_in = false;
   bool got_null_left_out = false;
@@ -133,7 +135,7 @@ class PluginBase : public QObject {
   bool got_null_right_out = false;
   bool got_null_probe = false;
 
-  bool updateLevelMeters = false;
+  std::atomic<bool> updateLevelMeters = false;
 
   std::vector<float> dummy_left, dummy_right, copy_left_in, copy_right_in;
 
@@ -191,6 +193,10 @@ class PluginBase : public QObject {
   Q_INVOKABLE void closeNativeUi();
 
   Q_INVOKABLE bool hasNativeUi();
+#ifdef _WIN32
+  [[nodiscard]] bool nativeEditorAvailable() const;
+  Q_SIGNAL void nativeEditorChanged();
+#endif
 
  Q_SIGNALS:
 
@@ -210,8 +216,8 @@ class PluginBase : public QObject {
   uint n_ports = 4U;
 #endif
 
-  float input_gain = 1.0F;
-  float output_gain = 1.0F;
+  std::atomic<float> input_gain = 1.0F;
+  std::atomic<float> output_gain = 1.0F;
 
   std::unique_ptr<lv2::Lv2Wrapper> lv2_wrapper;
 

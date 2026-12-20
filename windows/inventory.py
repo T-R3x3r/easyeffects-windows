@@ -65,9 +65,10 @@ def inventory(prefix, directory, vendor):
     lines += ["", "Pinned source trees and archives", ""]
     for key, (repo, commit) in sorted(REPOS.items()):
         lines.append(f"{key}  https://github.com/{repo}/tree/{commit}")
-    submodule = subprocess.check_output(["git", "-C", str(vendor / "zam-plugins/dpf"), "rev-parse", "HEAD"],
-                                        text=True).strip()
-    lines.append("DPF  https://github.com/DISTRHO/DPF/tree/" + submodule)
+    for name, path in [("DPF", "dpf"), ("pugl", "dpf/dgl/src/pugl-upstream")]:
+        revision = subprocess.check_output(["git", "-C", str(vendor / "zam-plugins" / path),
+                                            "rev-parse", "HEAD"], text=True).strip()
+        lines.append(f"{name}  https://github.com/DISTRHO/{name}/tree/{revision}")
     for name, (url, sha) in sorted(DOWNLOADS.items()):
         lines.append(f"{name}  {url}  SHA256 {sha}")
     lines.append("ONNX Runtime sources  https://github.com/microsoft/onnxruntime/tree/v1.32.0")

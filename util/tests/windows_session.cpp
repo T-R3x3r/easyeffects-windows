@@ -65,26 +65,57 @@ int loopback() {
           return session.endpoint == device.id && session.active;
         })) continue;
 
-    Route route;
-    route.speakers = device.id;
-    route.sources.push_back({device.id, true});
-    Engine engine;
-    auto error = engine.start(route, [](std::span<Block>, Block&, Block& speakers, Block& send) {
+    // Drive the unused endpoint independently. Ignore input values and
+    // write zeroes to all outputs, including the second transmit device.
+    auto silence = [](std::span<Block>, Block&, Block& speakers, Block& send) {
       speakers = {};
       send = {};
-    });
+    };
+    Engine source;
+    Route emitter;
+    emitter.speakers = device.id;
+    auto error = source.start(emitter, silence);
     if (!error.isEmpty()) {
       std::fprintf(stderr, "Cannot open spare endpoint. %s\n", qPrintable(error));
       continue;
     }
-    for (int i = 0; i < 250 && !engine.failed() && engine.captured(0) < sampleRate; ++i) QThread::msleep(10);
-    const auto rendered = engine.processed();
-    const auto captured = engine.captured(0);
-    const bool success = !engine.failed() && rendered > 0 && captured >= sampleRate;
-    engine.stop();
-    std::printf("%s Silent loopback on a spare output. Rendered %llu frames and received %llu frames.\n",
-                success ? "PASS" : "FAIL", static_cast<unsigned long long>(rendered),
-                static_cast<unsigned long long>(captured));
+    auto verifyRoute = [&](const char* description, const QString& speakers, const QString& send) {
+      Route route;
+      route.sources.push_back({device.id, true});
+      route.speakers = speakers;
+      route.send = send;
+      Engine engine;
+      const auto problem = engine.start(route, silence);
+      if (!problem.isEmpty()) {
+        std::fprintf(stderr, "FAIL %s. %s\n", description, qPrintable(problem));
+        return false;
+      }
+      auto complete = [&] {
+        return engine.captured(0) >= sampleRate && engine.processed() >= sampleRate &&
+               (send.isEmpty() || engine.transmitted() >= sampleRate);
+      };
+      for (int i = 0; i < 250 && !engine.failed() && !complete(); ++i) QThread::msleep(10);
+      const bool success = !engine.failed() && !source.failed() && complete();
+      std::printf("%s %s. Processed %llu, received %llu, sent %llu frames.\n",
+                  success ? "PASS" : "FAIL", description,
+                  static_cast<unsigned long long>(engine.processed()),
+                  static_cast<unsigned long long>(engine.captured(0)),
+                  static_cast<unsigned long long>(engine.transmitted()));
+      engine.stop();
+      return success;
+    };
+    bool success = verifyRoute("Input clock only", {}, {});
+    const auto main = std::ranges::find_if(devices, [](const Endpoint& e) { return !e.capture && e.isDefault; });
+    if (main != devices.end()) {
+      success &= verifyRoute("Loopback with independent output", main->id, {});
+      success &= verifyRoute("Transmit clock only", {}, main->id);
+      const auto extra = std::ranges::find_if(devices, [&](const Endpoint& e) {
+        return !e.capture && !e.isDefault && e.id != device.id &&
+               std::ranges::none_of(streams, [&](const Session& s) { return s.endpoint == e.id && s.active; });
+      });
+      if (extra != devices.end()) success &= verifyRoute("Separate monitor and transmit clocks", main->id, extra->id);
+    }
+    source.stop();
     return success ? 0 : 1;
   }
   std::fprintf(stderr, "No spare playback device available for loopback testing.\n");

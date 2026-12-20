@@ -25,6 +25,12 @@
 #include <lv2/urid/urid.h>
 #include <QtTypes>
 #include <mutex>
+#ifdef _WIN32
+#include <memory>
+namespace win_audio {
+class EditorHost;
+}
+#endif
 
 namespace lv2 {
 
@@ -43,6 +49,9 @@ class NativeUi {
   void sync_to_database();
 
   [[nodiscard]] bool has_ui() const;
+#ifdef _WIN32
+  [[nodiscard]] bool editor_closed() const;
+#endif
 
  private:
   Lv2Wrapper* wrapper;
@@ -57,6 +66,9 @@ class NativeUi {
   const LV2UI_Idle_Interface* idle_iface = nullptr;
   const LV2UI_Show_Interface* show_iface = nullptr;
 
+#ifdef _WIN32
+  std::unique_ptr<win_audio::EditorHost> host;
+#endif
   void* libhandle = nullptr;
 
   std::mutex ui_mutex;

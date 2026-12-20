@@ -8,11 +8,11 @@ The Windows package includes independent plugin bundles and shared libraries. Th
 
 | Component and source | Use and changes in this build |
 | --- | --- |
-| [LSP Plugins](https://github.com/lsp-plugins/lsp-plugins/releases/tag/1.2.37) | LGPL v3. Subset of the LV2 plugin families used by Easy Effects. |
+| [LSP Plugins](https://github.com/lsp-plugins/lsp-plugins/releases/tag/1.2.37) | LGPL v3. LV2 effects and Windows plugin editors used by Easy Effects. |
 | [Calf Studio Gear](https://github.com/calf-studio-gear/calf) | LGPL v2.1. Windows build changes, DSP and LV2 metadata without the GTK front end. |
 | [x42 fat1.lv2](https://github.com/x42/fat1.lv2) | Pitch correction. GPL terms in COPYING. LV2 DSP only. |
 | [MDA LV2](https://drobilla.net/software/mda-lv2.html) | Loudness. See the GPL, MIT and CC0 notices in LICENSES. Only the Loudness plugin and its metadata are packaged. |
-| [ZamAudio](https://github.com/zamaudio/zam-plugins) and [DPF](https://github.com/DISTRHO/DPF) | ZaMaximX2 DSP, built without the UI. See COPYING and NOTICE.DPF. |
+| [ZamAudio](https://github.com/zamaudio/zam-plugins), [DPF](https://github.com/DISTRHO/DPF) and [Pugl](https://github.com/DISTRHO/pugl) | ZaMaximX2 and its Windows OpenGL editor. See COPYING, NOTICE.DPF and the DPF and Pugl notices. |
 | [Rakarrack-plus](https://github.com/Stazed/rakarrack-plus) | Stereo harmonizer built with a Windows-specific wrapper and reduced LV2 manifest. See COPYING. |
 | [zita-convolver](https://kokkinizita.linuxaudio.org/linuxaudio/) | GPL v3. Convolution library by Fons Adriaensen, built from source with the Windows CMake target. |
 | [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) | MIT or Apache 2.0. LADSPA build modified to keep inference on the worker, stop the worker and join it before DLL unload. |

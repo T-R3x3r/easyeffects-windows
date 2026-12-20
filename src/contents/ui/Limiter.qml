@@ -624,19 +624,8 @@ Kirigami.ScrollablePage {
             position: Controls.ToolBar.Footer
             flat: true
             actions: [
-                Kirigami.Action {
-                    displayHint: Kirigami.DisplayHint.KeepVisible
-                    text: i18n("Show native window") // qmllint disable
-                    icon.name: "window-duplicate-symbolic"
-                    enabled: DbMain.showNativePluginUi
-                    checkable: true
-                    checked: limiterPage.pluginBackend ? limiterPage.pluginBackend.hasNativeUi() : false
-                    onTriggered: {
-                        if (checked)
-                            limiterPage.pluginBackend.showNativeUi();
-                        else
-                            limiterPage.pluginBackend.closeNativeUi();
-                    }
+                NativePluginAction {
+                    backend: limiterPage.pluginBackend
                 },
                 Kirigami.Action {
                     text: i18n("Threshold boost") // qmllint disable

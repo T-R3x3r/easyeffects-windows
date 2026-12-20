@@ -59,5 +59,6 @@ class LocalClient : public QObject {
   auto getLastLoadedPreset(PipelineType pipeline_type) -> QString;
 
  private:
+  void sendCommand(const char* data);
   std::unique_ptr<QLocalSocket> client;
 };
