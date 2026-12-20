@@ -25,7 +25,9 @@
 #include <qthread.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
+#ifndef _WIN32
 #include <spa/utils/defs.h>
+#endif
 #include <QSharedPointer>
 #include <QString>
 #include <algorithm>
@@ -93,6 +95,7 @@ EffectsBase::EffectsBase(pw::Manager* pipe_manager, PipelineType pipe_type)
 
   spectrum = std::make_shared<Spectrum>(log_tag, pm, pipeline_type, "0");
 
+#ifndef _WIN32
   if (!output_level->connected_to_pw) {
     output_level->connect_to_pw();
   }
@@ -100,6 +103,7 @@ EffectsBase::EffectsBase(pw::Manager* pipe_manager, PipelineType pipe_type)
   if (!spectrum->connected_to_pw) {
     spectrum->connect_to_pw();
   }
+#endif
 
   create_filters_if_necessary();
 
@@ -300,6 +304,7 @@ void EffectsBase::remove_unused_filters() {
   }
 }
 
+#ifndef _WIN32
 void EffectsBase::activate_filters() {
   for (auto& plugin : plugins | std::views::values) {
     plugin->set_active(true);
@@ -311,6 +316,7 @@ void EffectsBase::deactivate_filters() {
     plugin->set_active(false);
   }
 }
+#endif
 
 auto EffectsBase::get_plugins_map() -> std::map<QString, std::unique_ptr<PluginBase>>& {
   return plugins;
@@ -426,6 +432,7 @@ QVariant EffectsBase::getPluginInstance(const QString& pluginName) {
 }
 
 double EffectsBase::getPipeLineRate() const {
+#ifndef _WIN32
   switch (pipeline_type) {
     case PipelineType::input:
       if (auto node = pm->model_nodes.get_node_by_name(DbStreamInputs::inputDevice()); node.serial != SPA_ID_INVALID) {
@@ -442,6 +449,10 @@ double EffectsBase::getPipeLineRate() const {
     default:
       return 0;
   }
+#else
+  return 48.0;  // WASAPI converts endpoints to the processing rate.
+#endif
+
 }
 
 uint EffectsBase::getPipeLineLatency() {

@@ -18,6 +18,11 @@
  */
 
 #include "autostart.hpp"
+#ifdef _WIN32
+#include <QCoreApplication>
+#include <QDir>
+#include <QSettings>
+#endif
 #ifdef ENABLE_LIBPORTAL
 #include <gio/gio.h>
 #include <glib-object.h>
@@ -153,6 +158,19 @@ void Autostart::update_background_portal() {
 #endif
 
 void Autostart::fallback_enable_autostart(const bool& state) {
+#ifdef _WIN32
+  QSettings run(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+                QSettings::NativeFormat);
+  if (state) {
+    auto command = QStringLiteral("\"%1\" --hide-window").arg(QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
+    if (DbMain::enableServiceMode()) {
+      command += " --service-mode";
+    }
+    run.setValue("EasyEffects", command);
+  } else {
+    run.remove("EasyEffects");
+  }
+#else
   std::filesystem::path autostart_dir{QStandardPaths::writableLocation(QStandardPaths::ConfigLocation).toStdString() +
                                       "/autostart"};
 
@@ -188,4 +206,5 @@ void Autostart::fallback_enable_autostart(const bool& state) {
       util::debug("autostart desktop file removed");
     }
   }
+#endif
 }

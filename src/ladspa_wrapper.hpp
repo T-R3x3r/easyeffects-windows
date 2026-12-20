@@ -21,7 +21,7 @@
 
 #include <dlfcn.h>
 #include <ladspa.h>
-#include <sys/types.h>
+#include <QtTypes>
 #include <span>
 #include <string>
 #include <tuple>

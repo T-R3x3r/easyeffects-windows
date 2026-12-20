@@ -1,0 +1,168 @@
+--- a/ladspa/src/lib.rs
++++ b/ladspa/src/lib.rs
+@@ -1,5 +1,6 @@
+ use std::collections::VecDeque;
+ use std::fmt;
++use std::sync::atomic::{AtomicBool, Ordering};
+ use std::io::{self, Write};
+ use std::sync::{
+     mpsc::{sync_channel, Receiver, SyncSender},
+@@ -59,14 +60,24 @@
+     t_proc_change: usize,
+     sleep_duration: Duration,
+     control_hist: DfControlHistory,
+-    _h: JoinHandle<()>, // Worker thread handle
++    worker: Option<JoinHandle<()>>,
++    stopping: Arc<AtomicBool>,
+     #[cfg(feature = "dbus")]
+     _dbus: Option<(JoinHandle<()>, Arc<Event>)>, // dbus thread handle
+ }
+ 
+ const ID_MONO: u64 = 7843795;
+ const ID_STEREO: u64 = 7843796;
+-static mut MODEL: Option<DfTract> = None;
++// Windows port (2026-12-20). A detached worker would run code in
++// an unloaded DLL when the host removes the effect or changes presets.
++impl Drop for DfPlugin {
++    fn drop(&mut self) {
++        self.stopping.store(true, Ordering::Release);
++        if let Some(thread) = self.worker.take() {
++            let _ = thread.join();
++        }
++    }
++}
+ 
+ fn log_format(buf: &mut env_logger::fmt::Formatter, record: &log::Record) -> io::Result<()> {
+     let ts = buf.timestamp_millis();
+@@ -104,6 +115,8 @@
+ }
+ 
+ fn get_worker_fn(
++    mut df: DfTract,
++    stopping: Arc<AtomicBool>,
+     inqueue: SampleQueue,
+     outqueue: SampleQueue,
+     controls: ControlRecv,
+@@ -111,11 +124,10 @@
+     id: String,
+ ) -> impl FnMut() {
+     move || {
+-        let mut df = unsafe { MODEL.clone().unwrap() };
+         let mut inframe = Array2::zeros((df.ch, df.hop_size));
+         let mut outframe = Array2::zeros((df.ch, df.hop_size));
+         let t_audio_ms = df.hop_size as f32 / df.sr as f32 * 1000.;
+-        loop {
++        while !stopping.load(Ordering::Acquire) {
+             if let Ok((c, v)) = controls.try_recv() {
+                 log::info!("DF {} | Setting '{}' to {:.1}", id, c, v);
+                 match c {
+@@ -167,24 +179,6 @@
+             );
+         }
+     }
+-}
+-
+-/// Initialize DF model and returns sample rate and frame size
+-fn init_df(channels: usize) -> (usize, usize) {
+-    unsafe {
+-        if let Some(m) = MODEL.as_ref() {
+-            if m.ch == channels {
+-                return (m.sr, m.hop_size);
+-            }
+-        }
+-    }
+-
+-    let df_params = DfParams::default();
+-    let r_params = RuntimeParams::default_with_ch(channels);
+-    let df = DfTract::new(df_params, &r_params).expect("Could not initialize DeepFilter runtime");
+-    let (sr, frame_size) = (df.sr, df.hop_size);
+-    unsafe { MODEL = Some(df) };
+-    (sr, frame_size)
+ }
+ 
+ fn get_new_df(channels: usize) -> impl Fn(&PluginDescriptor, u64) -> DfPlugin {
+@@ -206,30 +200,28 @@
+                 .init();
+         });
+ 
+-        let (m_sr, hop) = init_df(channels);
+-        assert_eq!(m_sr as u64, sample_rate, "Unsupported sample rate");
+-        let i_tx = Arc::new(Mutex::new(vec![VecDeque::with_capacity(hop * 4); channels]));
+-        let o_rx = Arc::new(Mutex::new(vec![VecDeque::with_capacity(hop * 4); channels]));
+-        let frame_size = hop;
+-        let proc_delay = hop;
+-        // Add a buffer of 1 frame to compensate processing delays causing underruns
+-        for o_ch in o_rx.lock().unwrap().iter_mut() {
+-            for _ in 0..proc_delay {
+-                o_ch.push_back(0f32)
+-            }
+-        }
+-        let sleep_duration = Duration::from_secs_f32(hop as f32 / m_sr as f32 / 5.);
+         let id = Uuid::new_v4().as_urn().to_string().split_at(33).1.to_string();
+-
+         let (control_tx, control_rx) = sync_channel(32);
+-
+-        let worker_handle = thread::spawn(get_worker_fn(
+-            Arc::clone(&i_tx),
+-            Arc::clone(&o_rx),
+-            control_rx,
+-            sleep_duration,
+-            id.clone(),
+-        ));
++        let (initialized, ready) = sync_channel(1);
++        let stopping = Arc::new(AtomicBool::new(false));
++        let stop = stopping.clone();
++        let worker_id = id.clone();
++        // DfTract holds thread-local state. Construct, use and drop it on
++        // the same worker. Only the queues and format cross threads.
++        let worker_handle = thread::spawn(move || {
++            let params = RuntimeParams::default_with_ch(channels);
++            let df = DfTract::new(DfParams::default(), &params).expect("DeepFilter runtime");
++            let (sr, hop) = (df.sr, df.hop_size);
++            assert_eq!(sr as u64, sample_rate, "Unsupported sample rate");
++            let delay = Duration::from_secs_f32(hop as f32 / sr as f32 / 5.);
++            let input = Arc::new(Mutex::new(vec![VecDeque::with_capacity(hop * 4); channels]));
++            let output = Arc::new(Mutex::new(vec![VecDeque::from(vec![0f32; hop]); channels]));
++            if initialized.send((sr, hop, delay, input.clone(), output.clone())).is_ok() {
++                get_worker_fn(df, stop, input, output, control_rx, delay, worker_id)();
++            }
++        });
++        let (m_sr, frame_size, sleep_duration, i_tx, o_rx) = ready.recv().expect("DeepFilter worker");
++        let proc_delay = frame_size;
+         let hist = DfControlHistory::default();
+         log::info!(
+             "DF {} | Initialized plugin in {:.1}ms",
+@@ -248,7 +240,8 @@
+             t_proc_change: 0,
+             sleep_duration,
+             control_hist: hist,
+-            _h: worker_handle,
++            worker: Some(worker_handle),
++            stopping,
+             #[cfg(feature = "dbus")]
+             _dbus: None,
+         }
+@@ -402,8 +395,10 @@
+                 }
+             }
+             if v != self.control_hist.get(&c) {
+-                self.control_hist.set(&c, v);
+-                self.control_tx.send((c, v)).expect("Failed to send control parameter");
++                // Retry a full control queue next block without blocking the host.
++                if self.control_tx.try_send((c, v)).is_ok() {
++                    self.control_hist.set(&DfControl::from_port_name(p.port.name), v);
++                }
+             }
+         }
+ 
+@@ -417,6 +412,10 @@
+         }
+ 
+         'outer: loop {
++            if self.worker.as_ref().map_or(true, |thread| thread.is_finished()) {
++                for channel in outputs.iter_mut() { channel.fill(0.0); }
++                return;
++            }
+             {
+                 let o_q = &mut self.o_rx.lock().unwrap();
+                 if o_q[0].len() >= sample_count {

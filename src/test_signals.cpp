@@ -18,12 +18,14 @@
  */
 
 #include "test_signals.hpp"
+#ifndef _WIN32
 #include <pipewire/filter.h>
 #include <pipewire/keys.h>
 #include <pipewire/port.h>
 #include <pipewire/properties.h>
 #include <spa/node/io.h>
 #include <spa/utils/hook.h>
+#endif
 #include <sys/types.h>
 #include <algorithm>
 #include <chrono>
@@ -41,6 +43,7 @@ namespace {
 
 constexpr auto pi_x_2 = 2.0F * std::numbers::pi_v<float>;
 
+#ifndef _WIN32
 void on_process(void* userdata, spa_io_position* position) {
   auto* d = static_cast<TestSignals::data*>(userdata);
 
@@ -70,69 +73,7 @@ void on_process(void* userdata, spa_io_position* position) {
   std::span left_out(out_left, n_samples);
   std::span right_out(out_right, n_samples);
 
-  if (d->ts->reset_phase.exchange(false)) {
-    d->ts->current_amplitude = 0.0F;
-    d->ts->sine_phase = 0.0F;
-    d->ts->pink_b0 = d->ts->pink_b1 = d->ts->pink_b2 = 0.0F;
-  }
-
-  const auto testing = d->ts->hearing_test.load();
-  const auto amplitude = d->ts->hearing_amplitude.load();
-  const auto left_enabled = d->ts->create_left_channel.load();
-  const auto right_enabled = d->ts->create_right_channel.load();
-  const auto signal_type = d->ts->signal_type.load();
-  if (!testing) {
-    d->ts->current_amplitude = 0.0F;
-  }
-
-  const auto phase_delta = pi_x_2 * d->ts->sine_frequency.load() / static_cast<float>(rate);
-  const auto smoothing = 1.0F - std::exp(-1.0F / (0.01F * static_cast<float>(rate)));
-
-  for (uint n = 0U; n < n_samples; n++) {
-    float signal = 0.0F;
-    left_out[n] = 0.0F;
-    right_out[n] = 0.0F;
-
-    switch (signal_type) {
-      case TestSignalType::sine_wave: {
-        d->ts->sine_phase += phase_delta;
-
-        if (d->ts->sine_phase >= pi_x_2) {
-          d->ts->sine_phase -= pi_x_2;
-        }
-
-        signal = 0.5F * std::sin(d->ts->sine_phase);
-
-        break;
-      }
-      case TestSignalType::gaussian: {
-        signal = d->ts->white_noise();
-
-        break;
-      }
-      case TestSignalType::pink: {
-        signal = d->ts->pink_noise();
-
-        break;
-      }
-      case TestSignalType::silence: {
-        break;
-      }
-    }
-
-    if (testing) {
-      d->ts->current_amplitude += smoothing * (amplitude - d->ts->current_amplitude);
-      signal *= d->ts->current_amplitude;
-    }
-
-    if (left_enabled) {
-      left_out[n] = signal;
-    }
-
-    if (right_enabled) {
-      right_out[n] = signal;
-    }
-  }
+  d->ts->generate(left_out, right_out, rate);
 }
 
 void on_filter_state_changed(void* userdata,
@@ -176,15 +117,83 @@ const struct pw_filter_events filter_events = {
     .drained = nullptr,
     .command = nullptr,
 };
+#endif
 
 }  // namespace
 
+void TestSignals::generate(std::span<float> left_out, std::span<float> right_out, uint rate) {
+  if (this->reset_phase.exchange(false)) {
+    this->current_amplitude = 0.0F;
+    this->sine_phase = 0.0F;
+    this->pink_b0 = this->pink_b1 = this->pink_b2 = 0.0F;
+  }
+
+  const auto testing = this->hearing_test.load();
+  const auto amplitude = this->hearing_amplitude.load();
+  const auto left_enabled = this->create_left_channel.load();
+  const auto right_enabled = this->create_right_channel.load();
+  const auto signal_type = this->signal_type.load();
+  if (!testing) {
+    this->current_amplitude = 0.0F;
+  }
+
+  const auto phase_delta = pi_x_2 * this->sine_frequency.load() / static_cast<float>(rate);
+  const auto smoothing = 1.0F - std::exp(-1.0F / (0.01F * static_cast<float>(rate)));
+
+  for (uint n = 0U; n < left_out.size(); n++) {
+    float signal = 0.0F;
+    left_out[n] = 0.0F;
+    right_out[n] = 0.0F;
+
+    switch (signal_type) {
+      case TestSignalType::sine_wave: {
+        this->sine_phase += phase_delta;
+
+        if (this->sine_phase >= pi_x_2) {
+          this->sine_phase -= pi_x_2;
+        }
+
+        signal = 0.5F * std::sin(this->sine_phase);
+
+        break;
+      }
+      case TestSignalType::gaussian: {
+        signal = this->white_noise();
+
+        break;
+      }
+      case TestSignalType::pink: {
+        signal = this->pink_noise();
+
+        break;
+      }
+      case TestSignalType::silence: {
+        break;
+      }
+    }
+
+    if (testing) {
+      this->current_amplitude += smoothing * (amplitude - this->current_amplitude);
+      signal *= this->current_amplitude;
+    }
+
+    if (left_enabled) {
+      left_out[n] = signal;
+    }
+
+    if (right_enabled) {
+      right_out[n] = signal;
+    }
+  }
+}
+
 TestSignals::TestSignals(pw::Manager* pipe_manager) : pm(pipe_manager), random_generator(rd()) {
-  pf_data.ts = this;
+
   tone_timer.setSingleShot(true);
   tone_timer.setInterval(1500);
   connect(&tone_timer, &QTimer::timeout, this, &TestSignals::stopTone);
   connect(DbStreamOutputs::self(), &DbStreamOutputs::outputDeviceChanged, this, &TestSignals::endTest);
+#ifndef _WIN32
   connect(pm, &pw::Manager::sinkRouteChanged, this, [this](const auto& node) {
     if (node.name == DbStreamOutputs::outputDevice()) {
       endTest();
@@ -196,6 +205,7 @@ TestSignals::TestSignals(pw::Manager* pipe_manager) : pm(pipe_manager), random_g
     }
   });
 
+  pf_data.ts = this;
   const auto* filter_name = "ee_test_signals";
 
   pm->lock();
@@ -260,6 +270,10 @@ TestSignals::TestSignals(pw::Manager* pipe_manager) : pm(pipe_manager), random_g
   node_id = pw_filter_get_node_id(filter);
 
   pm->sync_wait_unlock();
+#else
+  // Do not play any test signal during launch.
+  DbTestSignals::setEnable(false);
+#endif
 
   signal_type = static_cast<TestSignalType>(DbTestSignals::signalType());
 
@@ -290,6 +304,7 @@ TestSignals::~TestSignals() {
 
   util::debug("TestSignals destroyed");
 
+#ifndef _WIN32
   pm->lock();
 
   spa_hook_remove(&listener);
@@ -301,6 +316,8 @@ TestSignals::~TestSignals() {
   pw_filter_destroy(filter);
 
   pm->sync_wait_unlock();
+#endif
+
 }
 
 void TestSignals::set_state(const bool& state) {
@@ -310,6 +327,7 @@ void TestSignals::set_state(const bool& state) {
 
   reset_phase = true;
 
+#ifndef _WIN32
   if (state) {
     for (const auto& link : pm->link_nodes(node_id, pm->ee_sink_node.id, false)) {
       list_proxies.push_back(link);
@@ -319,6 +337,10 @@ void TestSignals::set_state(const bool& state) {
 
     list_proxies.clear();
   }
+#else
+  enabled = state;
+#endif
+
 }
 
 void TestSignals::set_frequency(const float& value) {
@@ -379,6 +401,7 @@ auto TestSignals::pink_noise() -> float {
 }
 
 bool TestSignals::beginTest() {
+#ifndef _WIN32
   if (hearing_test || DbTestSignals::enable() || !can_get_node_id) {
     return false;
   }
@@ -387,6 +410,11 @@ bool TestSignals::beginTest() {
   if (output.serial == SPA_ID_INVALID || output.id == pm->ee_sink_node.id || output.n_input_ports != 2) {
     return false;
   }
+#else
+  if (hearing_test || DbTestSignals::enable() || !pm->canPlayTest()) {
+    return false;
+  }
+#endif
 
   pm->lock();
   hearing_test = true;
@@ -395,11 +423,13 @@ bool TestSignals::beginTest() {
   signal_type = TestSignalType::sine_wave;
   pm->unlock();
 
+#ifndef _WIN32
   hearing_links = pm->link_nodes(node_id, output.id);
   if (hearing_links.size() != 2) {
     endTest();
     return false;
   }
+#endif
 
   Q_EMIT testingChanged();
   return true;
@@ -434,8 +464,10 @@ void TestSignals::endTest() {
   }
 
   stopTone();
+#ifndef _WIN32
   pm->destroy_links(hearing_links);
   hearing_links.clear();
+#endif
 
   pm->lock();
   hearing_test = false;

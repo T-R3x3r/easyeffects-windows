@@ -34,7 +34,9 @@
 #include <KColorSchemeManager>
 #include <KIconTheme>
 #include <KLocalizedString>
+#ifndef _WIN32
 #include <KSignalHandler>
+#endif
 #include <QApplication>
 #include <QDir>
 #include <QLocalServer>
@@ -65,6 +67,10 @@
 #include "tags_plugin_name.hpp"
 #include "test_signals.hpp"
 #include "util.hpp"
+#include <QStandardPaths>
+#ifdef EE_WINDOWS_TESTS
+#include "windows/self_test.hpp"
+#endif
 
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -95,12 +101,23 @@ struct CoreServices {
       TestSignals::self(pwm);
       tags::plugin_name::Model::self();
       presets::Manager::self();
+#ifdef _WIN32
+      pwm->start(sie.get(), soe.get(), &TestSignals::self(pwm));
+#endif
 
       global_shortcuts = std::make_unique<GlobalShortcuts>(nullptr);
 
       initGlobalShortcuts();
     }
   }
+
+#ifdef _WIN32
+  ~CoreServices() {
+    if (pwm) {
+      pwm->stop();
+    }
+  }
+#endif
 
   static void extra_lv2_paths() {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
@@ -109,6 +126,7 @@ struct CoreServices {
 
     QStringList search_paths_list;
 
+#ifndef _WIN32
     search_paths_list << "/usr/lib64/lv2/"
                       << "/usr/local/lib64/lv2"
                       << "/usr/lib/lv2"  // for some reason ARM needs this set
@@ -118,20 +136,27 @@ struct CoreServices {
     if (!existing_path.isEmpty()) {
       search_paths_list.append(existing_path.split(':'));
     }
+#else
+    const auto root = QCoreApplication::applicationDirPath();
+    search_paths_list << root + "/lv2"
+                      << env.value("COMMONPROGRAMFILES") + "/LV2"
+                      << env.value("APPDATA") + "/LV2";
+    search_paths_list.append(existing_path.split(QDir::listSeparator(), Qt::SkipEmptyParts));
+    const auto ladspa = root + "/ladspa" + QDir::listSeparator() + env.value("LADSPA_PATH");
+    qputenv("LADSPA_PATH", ladspa.toUtf8());
+#endif
 
-    QSet<QString> unique_paths;
+    QStringList unique_paths;
 
     for (auto& p : search_paths_list) {
       QString clean = QDir(p).canonicalPath();
 
-      if (!clean.isEmpty()) {
-        unique_paths.insert(clean);
+      if (!clean.isEmpty() && !unique_paths.contains(clean)) {
+        unique_paths.append(clean);
       }
     }
 
-    QStringList final_paths = unique_paths.values();
-
-    QString paths = final_paths.join(":");
+    QString paths = unique_paths.join(QDir::listSeparator());
 
     if (qputenv("LV2_PATH", paths.toLocal8Bit())) {
       util::debug(std::format("LV2 search paths: {}", paths.toStdString()));
@@ -143,6 +168,7 @@ struct CoreServices {
   void initGlobalShortcuts() const {
     auto shortcuts = global_shortcuts.get();
 
+#ifndef _WIN32
     auto bind = [shortcuts] {
       util::debug("XDG Global Shortcuts experimental feature is enabled for this session.");
 
@@ -172,6 +198,11 @@ struct CoreServices {
         DbMain::setXdgGlobalShortcutsBound(false);
       }
     });
+#else
+    QObject::connect(DbMain::self(), &DbMain::xdgGlobalShortcutsChanged, shortcuts, &GlobalShortcuts::bind_shortcuts);
+    shortcuts->bind_shortcuts();
+#endif
+
   }
 };
 
@@ -211,7 +242,11 @@ static void initQml(QQmlApplicationEngine& engine,
   engine.setInitialProperties({
       {"applicationName", APPLICATION_NAME},
       {"applicationId", APPLICATION_ID},
+#ifdef EE_WINDOWS_TESTS
+      {"canUseSysTray", QStandardPaths::isTestModeEnabled() || QSystemTrayIcon::isSystemTrayAvailable()},
+#else
       {"canUseSysTray", QSystemTrayIcon::isSystemTrayAvailable()},
+#endif
   });
 
   QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, [&](QObject* object, const QUrl& url) {
@@ -222,6 +257,17 @@ static void initQml(QQmlApplicationEngine& engine,
         ui.window->setPersistentGraphics(false);
         ui.window->setPersistentSceneGraph(false);
 
+#ifdef EE_WINDOWS_TESTS
+        if (QStandardPaths::isTestModeEnabled()) {
+          if (QGuiApplication::platformName() == "windows") {
+            ui.window->setOpacity(0);
+          }
+          ui.window->setFlag(Qt::WindowDoesNotAcceptFocus);
+          ui.window->setFlag(Qt::Tool);
+          ui.window->setPosition(-30000, -30000);
+          ui.window->show();
+        } else
+#endif
         if (show_window && !DbMain::noWindowAfterStarting()) {
           ui.window->show();
           ui.window->raise();
@@ -391,6 +437,15 @@ static int runSecondaryInstance(const QLockFile& lockFile,
 }
 
 int main(int argc, char* argv[]) {
+#ifdef EE_WINDOWS_TESTS
+  if (!qEnvironmentVariableIsEmpty("EE_WINDOWS_TEST")) {
+    QStandardPaths::setTestModeEnabled(true);
+    qputenv("QT_LOGGING_TO_CONSOLE", "1");
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
+      qputenv("QT_QPA_PLATFORM", "offscreen");
+    }
+  }
+#endif
   QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
   QLoggingCategory::setFilterRules("easyeffects.debug=false");
 
@@ -400,14 +455,21 @@ int main(int argc, char* argv[]) {
   // does not try to re-register a different/late app ID on the same bus.
   QGuiApplication::setDesktopFileName(QStringLiteral(APPLICATION_ID));
 
+#ifndef _WIN32
   QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral(APPLICATION_ID)));
+#endif
 
   QApplication app(argc, argv);
 
+#ifndef _WIN32
   auto* signalHandler = KSignalHandler::self();
   signalHandler->watchSignal(SIGINT);
   signalHandler->watchSignal(SIGTERM);
   QObject::connect(signalHandler, &KSignalHandler::signalReceived, &app, &QCoreApplication::quit);
+#else
+  QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/contents/icons/com.github.wwmm.easyeffects.svg")));
+  QGuiApplication::setFont(QFont(QStringLiteral("Segoe UI"), 10));
+#endif
 
   if (DbMain::englishLanguage()) {
     KLocalizedString::setLanguages({QStringLiteral("C")});
@@ -423,8 +485,15 @@ int main(int argc, char* argv[]) {
                   QStringLiteral("wellingtonwallace@gmail.com"));
 
   about.setTranslator(i18nc("NAME OF TRANSLATORS", "Your names"), i18nc("EMAIL OF TRANSLATORS", "Your emails"));
+#ifndef _WIN32
   about.setBugAddress("https://github.com/wwmm/easyeffects/issues");
   about.setHomepage("https://github.com/wwmm/easyeffects");
+#else
+  about.setBugAddress("https://github.com/T-R3x3r/easyeffects-windows/issues");
+  about.setHomepage("https://github.com/T-R3x3r/easyeffects-windows");
+  about.setOtherText(i18n("Unofficial Windows port modified on 20 December 2026. Released under the GNU GPL v3 or later."));
+#endif
+
   about.setProgramLogo(APPLICATION_ID);
   about.setDesktopFileName(APPLICATION_ID);
   about.setOrganizationDomain(ORGANIZATION_DOMAIN);
@@ -482,7 +551,9 @@ int main(int argc, char* argv[]) {
 
   // Starting the local socket server
 
-  local_server->startServer();  // it has to be done after "QApplication app(argc, argv)"
+  if (!QStandardPaths::isTestModeEnabled()) {
+    local_server->startServer();
+  }
 
   QObject::connect(local_server.get(), &LocalServer::onQuitApp, [&] { QApplication::quit(); });
 
@@ -503,5 +574,13 @@ int main(int argc, char* argv[]) {
 
   cmd_parser->process_events();
 
+#ifdef EE_WINDOWS_TESTS
+  if (QStandardPaths::isTestModeEnabled()) {
+    QTimer::singleShot(0, &app, [&] {
+      const auto result = win_audio::runTests(ui.window, *core.sie, *core.soe);
+      app.exit(result);
+    });
+  }
+#endif
   return QApplication::exec();
 }

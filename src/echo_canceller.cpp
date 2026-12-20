@@ -18,7 +18,6 @@
  */
 
 #include "echo_canceller.hpp"
-#include <api/audio/audio_processing.h>
 #include <qobject.h>
 #include <sys/types.h>
 #include <algorithm>
@@ -297,7 +296,7 @@ void EchoCanceller::process(std::span<float>& left_in,
   }
 
   if (notify_latency) {
-    const float latency_value = static_cast<float>(latency_n_frames) / static_cast<float>(rate);
+    latency_value = static_cast<float>(latency_n_frames) / static_cast<float>(rate);
 
     util::debug(std::format("{}{} latency: {} s", log_tag, name.toStdString(), latency_value));
 

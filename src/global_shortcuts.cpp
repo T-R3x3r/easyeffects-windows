@@ -19,6 +19,62 @@
 
 #include "global_shortcuts.hpp"
 #include <qcontainerfwd.h>
+#ifdef _WIN32
+#include <windows.h>
+#include "db_manager.hpp"
+
+namespace {
+constexpr int firstHotkey = 0x4550;
+constexpr std::array<unsigned, 3> keys{'E', 'I', 'O'};
+}
+
+GlobalShortcuts::GlobalShortcuts(QObject* parent) : QObject(parent) {
+  singletonInstance = this;
+  qApp->installNativeEventFilter(this);
+}
+
+GlobalShortcuts::~GlobalShortcuts() {
+  qApp->removeNativeEventFilter(this);
+  for (int i = 0; i < int(keys.size()); ++i) {
+    if (registered[i]) {
+      UnregisterHotKey(nullptr, firstHotkey + i);
+    }
+  }
+}
+
+void GlobalShortcuts::bind_shortcuts() {
+  const bool enabled = DbMain::xdgGlobalShortcuts();
+  bool all = enabled;
+  for (int i = 0; i < int(keys.size()); ++i) {
+    if (registered[i]) {
+      UnregisterHotKey(nullptr, firstHotkey + i);
+    }
+    registered[i] = enabled && RegisterHotKey(nullptr, firstHotkey + i, MOD_WIN | MOD_CONTROL | MOD_NOREPEAT, keys[i]);
+    all = all && registered[i];
+  }
+  DbMain::setXdgGlobalShortcutsBound(all);
+}
+
+bool GlobalShortcuts::nativeEventFilter(const QByteArray&, void* message, qintptr*) {
+  const auto* msg = static_cast<MSG*>(message);
+  if (msg->message != WM_HOTKEY || msg->wParam < firstHotkey || msg->wParam >= firstHotkey + keys.size()) {
+    return false;
+  }
+  switch (msg->wParam - firstHotkey) {
+    case 0:
+      DbMain::setBypass(!DbMain::bypass());
+      Q_EMIT globalBypassToggled();
+      break;
+    case 1:
+      DbStreamInputs::setListenToMic(!DbStreamInputs::listenToMic());
+      break;
+    case 2:
+      DbStreamOutputs::setLinkToVirtualSource(!DbStreamOutputs::linkToVirtualSource());
+      break;
+  }
+  return true;
+}
+#else
 #include <qdbusextratypes.h>
 #include <qdbuspendingcall.h>
 #include <qdbuspendingreply.h>
@@ -187,3 +243,5 @@ void GlobalShortcuts::bind_shortcuts() {
     DbMain::setXdgGlobalShortcutsBound(true);
   }
 }
+
+#endif

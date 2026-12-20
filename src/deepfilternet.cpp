@@ -112,7 +112,7 @@ DeepFilterNet::~DeepFilterNet() {
     disconnect_from_pw();
   }
 
-  settings->disconnect();
+  disconnect(settings, nullptr, this, nullptr);
 
   util::debug(std::format("{}{} destroyed", log_tag, name.toStdString()));
 }
@@ -184,20 +184,21 @@ void DeepFilterNet::setup() {
         // on the worker, and publish only when this configuration is ready.
         std::vector<float> mono_buffer(mono ? block_size : 0U);
 
+        bool initialized = false;
         if (dpdfnet) {
           dpdfnet_l->n_samples = n_samples;
-          dpdfnet_l->create_instance(48000);
+          initialized = dpdfnet_l->create_instance(48000);
 
           if (mono) {
             // A superseded stereo setup may already have created this instance.
             dpdfnet_r->destroy_instance();
           } else {
             dpdfnet_r->n_samples = n_samples;
-            dpdfnet_r->create_instance(48000);
+            initialized = dpdfnet_r->create_instance(48000) && initialized;
           }
         } else {
           ladspa_wrapper->n_samples = n_samples;
-          ladspa_wrapper->create_instance(48000);
+          initialized = ladspa_wrapper->create_instance(48000);
         }
 
         if (resample && !resampler_ready) {
@@ -230,7 +231,10 @@ void DeepFilterNet::setup() {
         std::scoped_lock<std::mutex> lock(data_mutex);
 
         // Rapid model/preset changes must not activate a superseded setup.
-        ready = generation == setup_generation;
+        ready = initialized && generation == setup_generation;
+        if (!initialized) {
+          util::warning(log_tag + "Could not initialize the selected noise suppression model");
+        }
         if (ready) {
           // Swap under the lock; the old buffer is freed after unlocking.
           mono_input.swap(mono_buffer);
@@ -336,7 +340,7 @@ void DeepFilterNet::process([[maybe_unused]] std::span<float>& left_in,
 
 auto DeepFilterNet::get_latency_seconds() -> float {
   // DPDFNet reports a fixed 3840 samples at 48 kHz
-  return (settings->model() == 1 ? 0.08F : 0.02F) + (1.0F / rate);
+  return (settings->model() == 1 ? 0.08F : 0.02F) + (rate == 0 ? 0.F : 1.0F / rate);
 }
 
 void DeepFilterNet::run_model(std::span<const float> left_in,

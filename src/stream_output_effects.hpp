@@ -60,6 +60,7 @@ class StreamOutputEffects : public EffectsBase {
 
   void set_bypass();
 
+#ifndef _WIN32
  private:
   void autoload_current_device();
 
@@ -74,4 +75,7 @@ class StreamOutputEffects : public EffectsBase {
   void on_link_changed(pw::LinkInfo link_info);
 
   void on_link_removed();
+#endif
+
+
 };

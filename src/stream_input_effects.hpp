@@ -21,7 +21,9 @@
 
 #include <QString>
 #include "effects_base.hpp"
+#ifndef _WIN32
 #include "microphone_monitor.hpp"
+#endif
 #include "pw_manager.hpp"
 #include "pw_objects.hpp"
 
@@ -61,6 +63,7 @@ class StreamInputEffects : public EffectsBase {
 
   void set_bypass();
 
+#ifndef _WIN32
   void set_listen_to_mic(const bool& state);
 
   void set_listen_to_mic_volume();
@@ -81,4 +84,7 @@ class StreamInputEffects : public EffectsBase {
   void on_link_changed(pw::LinkInfo link_info);
 
   void on_link_removed();
+#endif
+
+
 };

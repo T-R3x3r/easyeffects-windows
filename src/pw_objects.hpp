@@ -19,15 +19,25 @@
 
 #pragma once
 
+#ifndef _WIN32
 #include <pipewire/link.h>
 #include <pipewire/node.h>
 #include <pipewire/proxy.h>
 #include <spa/param/param.h>
 #include <spa/utils/defs.h>
+#endif
 #include <sys/types.h>
 #include <QString>
 #include <cstdint>
 #include <string>
+
+#ifdef _WIN32
+// Keep the shared Qt node model independent of PipeWire on Windows.
+struct pw_proxy;
+inline constexpr auto SPA_ID_INVALID = UINT32_MAX;
+enum pw_node_state { PW_NODE_STATE_ERROR = -1, PW_NODE_STATE_CREATING, PW_NODE_STATE_SUSPENDED,
+                     PW_NODE_STATE_IDLE, PW_NODE_STATE_RUNNING };
+#endif
 
 namespace pw {
 
@@ -95,6 +105,7 @@ struct NodeInfo {
   float volume = 0.0F;
 };
 
+#ifndef _WIN32
 struct LinkInfo {
   std::string path;
 
@@ -198,5 +209,6 @@ struct DeviceInfo {
 
   spa_param_availability output_route_available;
 };
+#endif
 
 }  // namespace pw

@@ -20,13 +20,17 @@
 #pragma once
 
 #include <qcontainerfwd.h>
+#ifdef _WIN32
+#include <QAbstractNativeEventFilter>
+#else
 #include <qdbusextratypes.h>
+#include <QDBusInterface>
+#endif
 #include <qqmlengine.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
 #include <KLocalizedString>
 #include <QApplication>
-#include <QDBusInterface>
 #include <QObject>
 #include <array>
 #include "util.hpp"
@@ -37,7 +41,11 @@ struct GlobalShortcutData {
   QString preferred_trigger;
 };
 
-class GlobalShortcuts : public QObject {
+class GlobalShortcuts : public QObject
+#ifdef _WIN32
+    , public QAbstractNativeEventFilter
+#endif
+{
   Q_OBJECT
   QML_ELEMENT
   QML_SINGLETON
@@ -104,6 +112,7 @@ class GlobalShortcuts : public QObject {
   void bindShortcuts();
   void globalBypassToggled();
 
+#ifndef _WIN32
  public Q_SLOTS:
   void onSessionCreatedResponse(uint responseCode, const QVariantMap& results);
 
@@ -116,4 +125,15 @@ class GlobalShortcuts : public QObject {
   const QString session_handle_token = QString("easyeffects%1").arg(util::random_string(32));
 
   QDBusObjectPath response_handle, session_obj_path;
+#else
+  // Windows reserves some combinations. Only unregister keys we own.
+ public:
+  ~GlobalShortcuts() override;
+  bool nativeEventFilter(const QByteArray& type, void* message, qintptr* result) override;
+
+ private:
+  std::array<bool, 3> registered{};
+#endif
+
+
 };

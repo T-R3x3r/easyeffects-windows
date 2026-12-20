@@ -201,7 +201,7 @@ Kirigami.OverlaySheet {
                 }
 
                 Controls.Label {
-                    text: i18n("Toggle process all inputs") // qmllint disable
+                    text: Qt.platform.os === "windows" ? i18n("Toggle microphone processing") : i18n("Toggle process all inputs") // qmllint disable
                 }
 
                 RowLayout {
@@ -241,7 +241,7 @@ Kirigami.OverlaySheet {
                 }
 
                 Controls.Label {
-                    text: i18n("Toggle process all outputs") // qmllint disable
+                    text: Qt.platform.os === "windows" ? i18n("Toggle playback processing") : i18n("Toggle process all outputs") // qmllint disable
                 }
 
                 Kirigami.Chip {
@@ -323,7 +323,7 @@ Kirigami.OverlaySheet {
                     Layout.alignment: Qt.AlignRight
 
                     Kirigami.Chip {
-                        text: "Meta"
+                        text: Qt.platform.os === "windows" ? "Win" : "Meta"
                         closable: false
                         checkable: false
                         down: false
@@ -363,7 +363,7 @@ Kirigami.OverlaySheet {
                     Layout.alignment: Qt.AlignRight
 
                     Kirigami.Chip {
-                        text: "Meta"
+                        text: Qt.platform.os === "windows" ? "Win" : "Meta"
                         closable: false
                         checkable: false
                         down: false
@@ -403,7 +403,7 @@ Kirigami.OverlaySheet {
                     Layout.alignment: Qt.AlignRight
 
                     Kirigami.Chip {
-                        text: "Meta"
+                        text: Qt.platform.os === "windows" ? "Win" : "Meta"
                         closable: false
                         checkable: false
                         down: false

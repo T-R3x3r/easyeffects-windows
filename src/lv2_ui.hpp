@@ -20,10 +20,10 @@
 #pragma once
 
 #include <lilv/lilv.h>
-#include <lv2/lv2plug.in/ns/ext/log/log.h>
+#include <lv2/log/log.h>
 #include <lv2/ui/ui.h>
 #include <lv2/urid/urid.h>
-#include <sys/types.h>
+#include <QtTypes>
 #include <mutex>
 
 namespace lv2 {

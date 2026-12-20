@@ -116,7 +116,7 @@ int IrsManager::import_impulses(const QList<QString>& url_list) {
     auto url = QUrl(u);
 
     if (url.isLocalFile()) {
-      auto path = std::filesystem::path{url.toLocalFile().toStdString()};
+      const auto path = url.toLocalFile().toStdString();
 
       if (auto import_state = import_irs_file(path); import_state != ImportState::success) {
         return static_cast<int>(import_state);

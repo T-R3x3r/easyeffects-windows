@@ -19,17 +19,22 @@
 
 #pragma once
 
+#ifndef _WIN32
 #include <pipewire/filter.h>
+#endif
 #include <qobject.h>
 #include <qthread.h>
 #include <qtmetamacros.h>
+#ifndef _WIN32
 #include <spa/utils/hook.h>
+#endif
 #include <sys/types.h>
 #include <QTimer>
 #include <atomic>
 #include <memory>
 #include <mutex>
 #include <span>
+#include <optional>
 #include <string>
 #include <vector>
 #include "lv2_wrapper.hpp"
@@ -44,6 +49,9 @@ class PluginBaseWorker : public QObject {
 class PluginBase : public QObject {
   Q_OBJECT
 
+#ifdef _WIN32
+  friend struct WindowsPluginTest;
+#endif
   Q_PROPERTY(bool updateLevelMeters MEMBER updateLevelMeters NOTIFY updateLevelMetersChanged)
   Q_PROPERTY(bool packageInstalled MEMBER packageInstalled NOTIFY packageInstalledChanged)
 
@@ -61,6 +69,7 @@ class PluginBase : public QObject {
   auto operator=(const PluginBase&&) -> PluginBase& = delete;
   ~PluginBase() override;
 
+#ifndef _WIN32
   struct data;
 
   struct port {
@@ -79,6 +88,7 @@ class PluginBase : public QObject {
 
     PluginBase* pb = nullptr;
   };
+#endif
 
   const std::string log_tag;
 
@@ -86,11 +96,13 @@ class PluginBase : public QObject {
 
   PipelineType pipeline_type{};
 
+#ifndef _WIN32
   pw_filter* filter = nullptr;
 
   pw_filter_state state = PW_FILTER_STATE_UNCONNECTED;
 
   bool can_get_node_id = false;
+#endif
 
   bool enable_probe = false;
 
@@ -125,6 +137,7 @@ class PluginBase : public QObject {
 
   std::vector<float> dummy_left, dummy_right, copy_left_in, copy_right_in;
 
+#ifndef _WIN32
   [[nodiscard]] auto get_node_id() const -> uint;
 
   void set_active(const bool& state) const;
@@ -134,6 +147,10 @@ class PluginBase : public QObject {
   void set_node_group(const std::string& value) const;
 
   auto connect_to_pw() -> bool;
+#else
+  std::optional<QString> probe_device;
+  Q_SIGNAL void probeDeviceChanged();
+#endif
 
   void disconnect_from_pw();
 
@@ -185,11 +202,13 @@ class PluginBase : public QObject {
 
   pw::Manager* pm = nullptr;
 
+#ifndef _WIN32
   spa_hook listener{};
 
   data pf_data = {};
 
   uint n_ports = 4U;
+#endif
 
   float input_gain = 1.0F;
   float output_gain = 1.0F;
@@ -208,6 +227,7 @@ class PluginBase : public QObject {
   void apply_gain(std::span<float>& left, std::span<float>& right, const float& gain) const;
 
   void update_filter_params();
+  void set_sidechain_device(std::optional<QString> device);
 
   void stop_worker();
 
@@ -225,7 +245,10 @@ class PluginBase : public QObject {
   }
 
  private:
+#ifndef _WIN32
+  std::vector<pw_proxy*> sidechain_links;
   uint node_id = 0U;
+#endif
 
   QTimer* native_ui_timer = nullptr;
 };

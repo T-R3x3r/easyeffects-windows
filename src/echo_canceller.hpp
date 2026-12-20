@@ -19,7 +19,11 @@
 
 #pragma once
 
+#ifdef _WIN32
+#include <modules/audio_processing/include/audio_processing.h>
+#else
 #include <api/audio/audio_processing.h>
+#endif
 #include <api/scoped_refptr.h>
 #include <qobject.h>
 #include <qqmlintegration.h>

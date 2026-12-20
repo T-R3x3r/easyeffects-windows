@@ -20,7 +20,9 @@
 #pragma once
 
 #include <kconfigskeleton.h>
+#ifndef _WIN32
 #include <pipewire/proxy.h>
+#endif
 #include <qlist.h>
 #include <qobject.h>
 #include <qpoint.h>
@@ -96,7 +98,9 @@ class EffectsBase : public QObject {
 
   std::map<QString, std::unique_ptr<PluginBase>> plugins;
 
+#ifndef _WIN32
   std::vector<pw_proxy*> list_proxies, list_proxies_listen_mic;
+#endif
 
   EffectsBaseWorker* baseWorker;
 
@@ -106,9 +110,11 @@ class EffectsBase : public QObject {
 
   void remove_unused_filters();
 
+#ifndef _WIN32
   void activate_filters();
 
   void deactivate_filters();
+#endif
 
  private:
   int cached_spectrum_npoints = -1;

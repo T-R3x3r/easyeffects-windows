@@ -18,6 +18,7 @@
  */
 
 #include "presets_autoload_manager.hpp"
+#include <QCryptographicHash>
 #include <qcontainerfwd.h>
 #include <qfilesystemwatcher.h>
 #include <qtmetamacros.h>
@@ -73,18 +74,24 @@ void AutoloadManager::refreshListModels() {
 
 auto AutoloadManager::getFilePath(const PipelineType& pipeline_type, QString device_name, QString device_route)
     -> std::filesystem::path {
+#ifdef _WIN32
+  // Endpoint IDs and route names are external input. Use a valid NTFS file
+  // name even if a driver reports backslashes, colons or other delimiters.
+  const auto key = QCryptographicHash::hash(device_name.toUtf8() + '\0' + device_route.toUtf8(),
+                                           QCryptographicHash::Sha256).toHex().toStdString();
+#else
   device_name.replace("/", "_");
   device_route.replace("/", "_");  // pipewire can put "/" in the route description
 
+  const auto key = device_name.toStdString() + ":" + device_route.toStdString();
+#endif
   switch (pipeline_type) {
     case PipelineType::output:
       return dir_manager.autoloadOutputDir() /
-             std::filesystem::path{device_name.toStdString() + ":" + device_route.toStdString() +
-                                   DirectoryManager::json_ext};
+             std::filesystem::path{key + DirectoryManager::json_ext};
     case PipelineType::input:
       return dir_manager.autoloadInputDir() /
-             std::filesystem::path{device_name.toStdString() + ":" + device_route.toStdString() +
-                                   DirectoryManager::json_ext};
+             std::filesystem::path{key + DirectoryManager::json_ext};
   }
 
   return {};
@@ -137,6 +144,7 @@ void AutoloadManager::remove(const PipelineType& pipeline_type,
 
   try {
     is >> json;
+    is.close();  // Windows cannot delete an open file.
 
     if (preset_name.toStdString() == json.value("preset-name", "") &&
         device_route.toStdString() == json.value("device-profile", "")) {
@@ -146,6 +154,8 @@ void AutoloadManager::remove(const PipelineType& pipeline_type,
     }
   } catch (const nlohmann::json::exception& e) {
     util::warning(std::format("Cannot parse {} autoload JSON format: {}", path.stem().string(), e.what()));
+  } catch (const std::filesystem::filesystem_error& e) {
+    util::warning(std::format("Could not remove autoload file: {}", e.what()));
   } catch (...) {
     util::warning(std::format("Cannot parse {} autoload JSON format: generic error", path.stem().string()));
   }

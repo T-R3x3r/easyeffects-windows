@@ -184,8 +184,25 @@ Kirigami.Page {
             Kirigami.PlaceholderMessage {
                 anchors.centerIn: parent
                 text: i18n("No Effects") // qmllint disable
-                explanation: i18n("Audio stream not modified") // qmllint disable
+                width: parent.width - Kirigami.Units.gridUnit * 2
+                explanation: {
+                    if (Qt.platform.os !== "windows" || pageStreamsEffects.pipelineInstance.filtersLinked)
+                        return i18n("Audio stream not modified");
+                    return pageStreamsEffects.pageType === 0
+                        ? i18n("Add an effect, then open a file or choose an audio device in Routing.")
+                        : i18n("Add an effect, then select your microphone in Routing.");
+                }
                 icon.name: "folder-music-symbolic"
+                helpfulAction: Qt.platform.os === "windows" ? routingAction : null
+                Kirigami.Action {
+                    id: routingAction
+                    icon.name: "audio-card-symbolic"
+                    text: i18n("Audio routing")
+                    onTriggered: {
+                        appWindow.routingTab = pageStreamsEffects.pageType; // qmllint disable
+                        DbMain.visiblePage = 2;
+                    }
+                }
             }
         }
     }
@@ -741,7 +758,7 @@ Kirigami.Page {
                         text: i18n("Excluded apps") // qmllint disable
                         icon.name: "im-ban-kick-user-symbolic"
                         displayHint: Kirigami.DisplayHint.KeepVisible
-                        visible: pageStreamsEffects.streamDB.visiblePage === 0
+                        visible: Qt.platform.os !== "windows" && pageStreamsEffects.streamDB.visiblePage === 0
                         onTriggered: {
                             if (!blocklistDialogLoader.active) {
                                 blocklistDialogLoader.active = true;
@@ -851,7 +868,7 @@ Kirigami.Page {
                     },
                     Kirigami.Action {
                         text: i18n("Share audio") // qmllint disable
-                        tooltip: i18n("Send the processed desktop audio to the virtual source") // qmllint disable
+                        tooltip: Qt.platform.os === "windows" ? i18n("Include processed playback in the microphone destination") : i18n("Send the processed desktop audio to the virtual source") // qmllint disable
                         icon.name: "emblem-shared-symbolic"
                         displayHint: Kirigami.DisplayHint.KeepVisible
                         visible: pageStreamsEffects.pageType === 0

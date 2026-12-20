@@ -1,3 +1,13 @@
+# Easy Effects for Windows
+
+This is an **unofficial Windows x64 port** of [wwmm/easyeffects](https://github.com/wwmm/easyeffects), based on version 8.3.3. Windows changes began on 20 December 2026. The original interface, presets and effect engines run with a WASAPI backend. The upstream Linux build remains available.
+
+**[Run, route audio or build the Windows executable](windows/README.md)** · [Third-party notices](windows/THIRD-PARTY.md) · [GPL license](LICENSE)
+
+Start with **Routing → Playback → Open audio** to hear a file through your output effects. For other applications, use a separate playback endpoint or virtual cable. Exporting a processed microphone to a recording app requires a virtual cable or equivalent device. No driver is bundled.
+
+## Upstream project
+
 <h2 align="center">
   <img src="src/contents/icons/com.github.wwmm.easyeffects.svg" alt="Easy Effects icon" width="150" height="150"/>
   <br>

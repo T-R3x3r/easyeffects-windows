@@ -21,6 +21,8 @@
 #include <kconfigskeleton.h>
 #include <qobject.h>
 #include <qstandardpaths.h>
+#include <QDir>
+#include <QHash>
 #include <qtmetamacros.h>
 #include <QLocalServer>
 #include <QMetaType>
@@ -54,10 +56,15 @@ LocalServer::~LocalServer() {
 }
 
 void LocalServer::startServer() {
+#ifndef _WIN32
   auto sys_path =
       std::filesystem::exists("/.flatpak-info") ? QStandardPaths::TempLocation : QStandardPaths::RuntimeLocation;
 
   auto path = QStandardPaths::writableLocation(sys_path) + "/" + tags::local_server::server_name;
+#else
+  const auto path = QStringLiteral("EasyEffects-%1").arg(qHash(QDir::homePath(), 0));
+  server->setSocketOptions(QLocalServer::UserAccessOption);
+#endif
 
   QLocalServer::removeServer(path);
 

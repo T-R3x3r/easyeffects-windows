@@ -25,7 +25,9 @@
 #include <qlockfile.h>
 #include <qlogging.h>
 #include <qstandardpaths.h>
+#ifndef _WIN32
 #include <spa/utils/dict.h>
+#endif
 #include <sys/types.h>
 #include <QLoggingCategory>
 #include <array>
@@ -310,11 +312,15 @@ auto compare_versions(const std::string& v0, const std::string& v1) -> int {
 }
 
 auto get_lock_file() -> std::unique_ptr<QLockFile> {
+#ifndef _WIN32
   auto sys_path =
       std::filesystem::exists("/.flatpak-info") ? QStandardPaths::TempLocation : QStandardPaths::RuntimeLocation;
+#else
+  constexpr auto sys_path = QStandardPaths::TempLocation;
+#endif
 
-  auto lockFile = std::make_unique<QLockFile>(
-      QString::fromStdString(QStandardPaths::writableLocation(sys_path).toStdString() + "/easyeffects.lock"));
+  const auto name = QStandardPaths::isTestModeEnabled() ? "/easyeffects-test.lock" : "/easyeffects.lock";
+  auto lockFile = std::make_unique<QLockFile>(QStandardPaths::writableLocation(sys_path) + name);
 
   lockFile->setStaleLockTime(0);
 
@@ -353,6 +359,7 @@ auto handle_lock_file_error(const QLockFile& lockFile) -> void {
   }
 }
 
+#ifndef _WIN32
 auto spa_dict_get_bool(const spa_dict* props, const char* key, bool& b) -> bool {
   // Returning bool is for conversion success state.
   // The bool value is assigned to reference parameter.
@@ -364,6 +371,7 @@ auto spa_dict_get_bool(const spa_dict* props, const char* key, bool& b) -> bool 
 
   return false;
 }
+#endif
 
 auto interpolate(const std::vector<double>& x_source,
                  const std::vector<double>& y_source,

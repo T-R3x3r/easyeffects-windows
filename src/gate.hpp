@@ -19,7 +19,6 @@
 
 #pragma once
 
-#include <pipewire/proxy.h>
 #include <qqmlintegration.h>
 #include <qtmetamacros.h>
 #include <sys/types.h>
@@ -100,8 +99,6 @@ class Gate : public PluginBase {
   bool ready = false;
 
   DbGate* settings = nullptr;
-
-  std::vector<pw_proxy*> list_proxies;
 
   void update_sidechain_links();
 };

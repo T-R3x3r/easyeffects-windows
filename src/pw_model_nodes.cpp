@@ -18,8 +18,10 @@
  */
 
 #include "pw_model_nodes.hpp"
+#ifndef _WIN32
 #include <pipewire/node.h>
 #include <pipewire/proxy.h>
+#endif
 #include <qabstractitemmodel.h>
 #include <qhash.h>
 #include <qhashfunctions.h>
@@ -123,6 +125,7 @@ Nodes::Nodes(QObject* parent)
     proxy_sink_devices->sort(0, Qt::AscendingOrder);
   }
 
+#ifndef _WIN32
   connect(
       DbStreamOutputs::self(), &DbStreamOutputs::blocklistChanged, this, [&] { onOutputBlocklistChanged(); },
       Qt::QueuedConnection);
@@ -154,6 +157,8 @@ Nodes::Nodes(QObject* parent)
   connect(
       DbStreamInputs::self(), &DbStreamInputs::inputDeviceChanged, this, [&] { onInputSourceBlocklistChanged(); },
       Qt::QueuedConnection);
+#endif
+
 }
 
 int Nodes::rowCount(const QModelIndex& /* parent */) const {

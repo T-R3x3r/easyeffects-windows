@@ -19,6 +19,10 @@
 
 #pragma once
 
+#ifdef _WIN32
+#include "windows/audio_manager.hpp"
+#else
+
 #include <pipewire/context.h>
 #include <pipewire/core.h>
 #include <pipewire/extensions/metadata.h>
@@ -218,3 +222,5 @@ class Manager : public QObject {
 };
 
 }  // namespace pw
+
+#endif

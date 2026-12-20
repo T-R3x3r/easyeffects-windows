@@ -65,3 +65,7 @@ util/flatpak/repo
 # explictly include flatpak patch/shared-modules directory which includes usually ignored patch files
 !util/flatpak/patch/**/*.patch
 !util/flatpak/shared-modules/linux-audio/**/*.patch
+
+# Windows portable builds and installer
+/dist/
+/windows/dpdfnet/target/

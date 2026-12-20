@@ -19,7 +19,6 @@
 
 #pragma once
 
-#include <pipewire/proxy.h>
 #include <qobject.h>
 #include <qqmlintegration.h>
 #include <qtmetamacros.h>
@@ -89,8 +88,6 @@ class Expander : public PluginBase {
   float sidechain_left = 0.0F, sidechain_right = 0.0F;
   float curve_left = 0.0F, curve_right = 0.0F;
   float envelope_left = 0.0F, envelope_right = 0.0F;
-
-  std::vector<pw_proxy*> list_proxies;
 
   void update_sidechain_links();
 };

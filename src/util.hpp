@@ -20,7 +20,9 @@
 #pragma once
 
 #include <qlockfile.h>
+#ifndef _WIN32
 #include <spa/utils/dict.h>
+#endif
 #include <sys/types.h>
 #include <array>
 #include <charconv>
@@ -81,7 +83,9 @@ auto get_lock_file() -> std::unique_ptr<QLockFile>;
 
 auto handle_lock_file_error(const QLockFile& lockFile) -> void;
 
+#ifndef _WIN32
 auto spa_dict_get_bool(const spa_dict* props, const char* key, bool& b) -> bool;
+#endif
 
 auto interpolate(const std::vector<double>& x_source,
                  const std::vector<double>& y_source,
@@ -238,6 +242,7 @@ auto linspace(const T& start, const T& stop, const uint& npoints) -> std::vector
   return output;
 }
 
+#ifndef _WIN32
 template <typename T>
 auto spa_dict_get_string(const spa_dict* props, const char* key, T& str) -> bool {
   // If we will use string views in the future, this template could be useful.
@@ -258,6 +263,7 @@ auto spa_dict_get_num(const spa_dict* props, const char* key, T& num) -> bool {
 
   return false;
 }
+#endif
 
 template <typename T>
 void copy_bulk(std::vector<T>& input, std::vector<T>& output) {

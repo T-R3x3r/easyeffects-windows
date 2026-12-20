@@ -1,0 +1,15 @@
+[package]
+name = "ee-dpdfnet"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+edition = "2021"
+publish = false
+
+[lib]
+name = "dpdfnet_ladspa"
+crate-type = ["cdylib"]
+
+[dependencies]
+hushmic-denoiser = { path = "../../build/vendor/HushMic/crates/hushmic-denoiser" }
+ladspa = "=0.3.4"
+rtrb = "=0.4.0"

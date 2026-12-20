@@ -135,7 +135,12 @@ LadspaWrapper::LadspaWrapper(const std::string& plugin_filename, const std::stri
   const char* p = nullptr;
 
   do {
-    p = std::strchr(ladspa_path, ':');
+#ifdef _WIN32
+    constexpr char separator = ';';
+#else
+    constexpr char separator = ':';
+#endif
+    p = std::strchr(ladspa_path, separator);
 
     if (!p) {
       p = std::strchr(ladspa_path, '\0');
@@ -143,7 +148,7 @@ LadspaWrapper::LadspaWrapper(const std::string& plugin_filename, const std::stri
 
     std::string path(ladspa_path, p - ladspa_path);
 
-    if (*p == ':') {
+    if (*p == separator) {
       p++;
     }
 
@@ -152,6 +157,11 @@ LadspaWrapper::LadspaWrapper(const std::string& plugin_filename, const std::stri
     }
 
     path.append(plugin_filename);
+#ifdef _WIN32
+    if (path.ends_with(".so")) {
+      path.replace(path.size() - 3, 3, ".dll");
+    }
+#endif
 
     void* dl_handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
 
@@ -193,8 +203,8 @@ LadspaWrapper::LadspaWrapper(const std::string& plugin_filename, const std::stri
           }
         }
 
-        auto* control_ports = new LADSPA_Data[count];
-        auto* control_ports_initialized = new bool[count];
+        auto* control_ports = new LADSPA_Data[count]{};
+        auto* control_ports_initialized = new bool[count]{};
 
         h.disable();
 

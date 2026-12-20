@@ -21,6 +21,8 @@
 #include <qlocalsocket.h>
 #include <qobject.h>
 #include <qstandardpaths.h>
+#include <QDir>
+#include <QHash>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -30,10 +32,14 @@
 #include "util.hpp"
 
 LocalClient::LocalClient(QObject* parent) : QObject(parent), client(std::make_unique<QLocalSocket>(this)) {
+#ifndef _WIN32
   auto sys_path =
       std::filesystem::exists("/.flatpak-info") ? QStandardPaths::TempLocation : QStandardPaths::RuntimeLocation;
 
   auto path = QStandardPaths::writableLocation(sys_path) + "/" + tags::local_server::server_name;
+#else
+  const auto path = QStringLiteral("EasyEffects-%1").arg(qHash(QDir::homePath(), 0));
+#endif
 
   client->connectToServer(path);
 

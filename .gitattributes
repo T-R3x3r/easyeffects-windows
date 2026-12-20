@@ -1,0 +1,8 @@
+/windows/*.sh text eol=lf
+/windows/*.py text eol=lf
+/windows/*.ps1 text eol=crlf
+# A single space represents a context line in unified diffs.
+/windows/patches/*.diff text eol=lf whitespace=-blank-at-eol
+/windows/*.lock text eol=lf
+/windows/dpdfnet/*.lock text eol=lf
+/src/windows/*.ico binary

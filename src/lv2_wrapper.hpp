@@ -22,10 +22,10 @@
 #include <lilv/lilv.h>
 #include <lv2/buf-size/buf-size.h>
 #include <lv2/core/lv2.h>
-#include <lv2/lv2plug.in/ns/ext/log/log.h>
+#include <lv2/log/log.h>
 #include <lv2/ui/ui.h>
 #include <lv2/urid/urid.h>
-#include <sys/types.h>
+#include <QtTypes>
 #include <array>
 #include <cstddef>
 #include <functional>

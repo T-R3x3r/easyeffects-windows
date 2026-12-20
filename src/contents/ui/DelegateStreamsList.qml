@@ -102,16 +102,51 @@ Kirigami.AbstractCard {
             ColumnLayout {
                 Layout.alignment: Qt.AlignTop
 
+                Controls.Button {
+                    visible: Qt.platform.os === "windows"
+                    text: root.connected ? i18n("Routed") : i18n("App device")
+                    icon.name: "audio-card-symbolic"
+                    onClicked: routeMenu.popup()
+                    Controls.Menu {
+                        id: routeMenu
+                        Controls.MenuItem {
+                            text: i18n("Use Easy Effects")
+                            onTriggered: {
+                                if (root.mediaClass === "Stream/Output/Audio")
+                                    PwManager.connectStreamOutput(root.serial);
+                                else
+                                    PwManager.connectStreamInput(root.serial);
+                            }
+                        }
+                        Controls.MenuItem {
+                            text: i18n("Bypass effects")
+                            onTriggered: PwManager.disconnectStream(root.serial)
+                        }
+                        Controls.MenuItem {
+                            text: i18n("Use Windows default")
+                            onTriggered: PwManager.resetStream(root.serial)
+                        }
+                        Controls.MenuSeparator {}
+                        Controls.MenuItem {
+                            text: i18n("Windows saves this choice")
+                            enabled: false
+                        }
+                    }
+                }
                 Controls.CheckBox {
                     text: i18n("Enable") // qmllint disable
                     checked: root.connected
                     visible: {
+                        if (Qt.platform.os === "windows")
+                            return false;
                         if (root.mediaClass === "Stream/Output/Audio")
                             return !DbMain.processAllOutputs;
                         else if (root.mediaClass === "Stream/Input/Audio")
                             return !DbMain.processAllInputs;
                     }
                     onCheckedChanged: {
+                        if (Qt.platform.os === "windows")
+                            return;
                         if (checked === true && !root.isBlocklisted) {
                             if (root.mediaClass === "Stream/Output/Audio")
                                 PwManager.connectStreamOutput(root.model.id);
@@ -124,12 +159,13 @@ Kirigami.AbstractCard {
                 }
 
                 Controls.CheckBox {
+                    visible: Qt.platform.os !== "windows"
                     text: i18n("Exclude") // qmllint disable
                     checked: root.isBlocklisted
                     Controls.ToolTip.text: i18n("Add %1 to excluded applications", root.name)
                     Controls.ToolTip.visible: hovered
                     onCheckedChanged: {
-                        if (root.model.isBlocklisted !== checked)
+                        if (Qt.platform.os !== "windows" && root.model.isBlocklisted !== checked)
                             root.model.isBlocklisted = checked;
                     }
                 }
@@ -144,7 +180,7 @@ Kirigami.AbstractCard {
                     icon.name: checked ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic"
                     checkable: true
                     checked: root.mute
-                    onCheckedChanged: {
+                    onClicked: {
                         if (checked !== root.mute)
                             PwManager.setNodeMute(root.serial, checked);
                     }

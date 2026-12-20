@@ -149,6 +149,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: processAllOutputs
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Process all output streams") // qmllint disable
                     maximumLineCount: -1
@@ -160,6 +161,7 @@ KirigamiSettings.ConfigurationView {
                 }
 
                 FormCard.FormButtonDelegate {
+                    visible: Qt.platform.os !== "windows"
                     text: i18n("Excluded output sinks") // qmllint disable
                     description: i18n("Do not automatically process streams when one of these sinks is selected as the output device.") // qmllint disable
                     checkable: true
@@ -205,6 +207,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: processAllInputs
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Process all input streams") // qmllint disable
                     maximumLineCount: -1
@@ -216,6 +219,7 @@ KirigamiSettings.ConfigurationView {
                 }
 
                 FormCard.FormButtonDelegate {
+                    visible: Qt.platform.os !== "windows"
                     text: i18n("Excluded input sources") // qmllint disable
                     description: i18n("Do not automatically process streams when one of these sources is selected as the input device.") // qmllint disable
                     checkable: true
@@ -261,6 +265,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: excludeMonitorStreams
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Ignore streams from monitor of devices") // qmllint disable
                     maximumLineCount: -1
@@ -286,6 +291,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: activateMonitorChannelVolumes
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Activate monitor channel volumes") // qmllint disable
                     subtitle: i18n("Activate if controlling Easy Effects virtual devices volume and mute state by third party applications is required.") // qmllint disable
@@ -299,6 +305,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: ignoreSystemNotifications
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Ignore system notifications") // qmllint disable
                     subtitle: i18n("Processing system notifications may cause crackling sound, so it would be better to ignore them, but for some presets it may be recommended since they could sound too loud.") // qmllint disable
@@ -336,6 +343,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: processAllcopyFilterInputBuffersOutputs
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Copy the input audio buffer") // qmllint disable
                     subtitle: i18n("Use a copy of the input audio buffer given by the sound server when processing audio inside Easy Effects plugins. This fixes audio glitches that can happen when external applications are recording from Easy Effects virtual devices monitors.") // qmllint disable
@@ -362,6 +370,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: linkDelayEnable
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Enable the link delay") // qmllint disable
                     subtitle: i18n("When enabled, a delay is applied before linking the audio filters.") // qmllint disable
@@ -375,6 +384,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSpinBox {
                     id: linkDelay
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Link delay") // qmllint disable
                     maximumLineCount: -1
@@ -392,6 +402,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: outputInactivityTimerEnable
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Enable the output inactivity timeout") // qmllint disable
                     subtitle: i18n("When all output streams are inactive, the Easy Effects output pipeline remains loaded for an extra amount of time.") // qmllint disable
@@ -405,6 +416,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSpinBox {
                     id: outputInactivityTimeout
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Output inactivity timeout") // qmllint disable
                     maximumLineCount: -1
@@ -422,6 +434,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: inputInactivityTimerEnable
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Enable the input inactivity timeout") // qmllint disable
                     subtitle: i18n("When all input streams are inactive, the Easy Effects input pipeline remains loaded for an extra amount of time.") // qmllint disable
@@ -435,6 +448,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSpinBox {
                     id: inputInactivityTimeout
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Input inactivity timeout") // qmllint disable
                     maximumLineCount: -1
@@ -1048,6 +1062,7 @@ KirigamiSettings.ConfigurationView {
 
                 EeSwitch {
                     id: ignorePresetBlocklist
+                    visible: Qt.platform.os !== "windows"
 
                     label: i18n("Ignore the blocklist from presets") // qmllint disable
                     subtitle: i18n("If enabled, the list of excluded apps set in the loaded preset is ignored and does not replace the one set by the user.") // qmllint disable
@@ -1072,7 +1087,7 @@ KirigamiSettings.ConfigurationView {
                     id: xdgGlobalShortcuts
 
                     label: i18n("Global shortcuts") // qmllint disable
-                    subtitle: i18n("Enables support for XDG global shortcuts.") // qmllint disable
+                    subtitle: Qt.platform.os === "windows" ? i18n("Register global keyboard shortcuts with Windows.") : i18n("Enables support for XDG global shortcuts.") // qmllint disable
                     maximumLineCount: -1
                     isChecked: DbMain.xdgGlobalShortcuts
                     onCheckedChanged: {

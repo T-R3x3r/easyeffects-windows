@@ -19,7 +19,6 @@
 
 #pragma once
 
-#include <pipewire/proxy.h>
 #include <qlist.h>
 #include <qqmlintegration.h>
 #include <qtmetamacros.h>
@@ -93,8 +92,6 @@ class MultibandCompressor : public PluginBase {
   // plugin updateMeters() function
   QList<double> frequency_range_end, envelope_left, envelope_right, curve_left, curve_right, reduction_left,
       reduction_right;
-
-  std::vector<pw_proxy*> list_proxies;
 
   void update_sidechain_links();
 

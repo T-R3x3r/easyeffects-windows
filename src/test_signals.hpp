@@ -19,19 +19,24 @@
 
 #pragma once
 
+#ifndef _WIN32
 #include <pipewire/context.h>
 #include <pipewire/filter.h>
 #include <pipewire/proxy.h>
+#endif
 #include <qjsengine.h>
 #include <qobject.h>
 #include <qqmlengine.h>
 #include <qqmlintegration.h>
 #include <qtimer.h>
 #include <qtmetamacros.h>
+#ifndef _WIN32
 #include <spa/utils/hook.h>
+#endif
 #include <sys/types.h>
 #include <atomic>
 #include <random>
+#include <span>
 #include <vector>
 #include "pw_manager.hpp"
 
@@ -80,6 +85,7 @@ class TestSignals : public QObject {
   std::atomic<bool> reset_phase{false};
   float current_amplitude = 0.0F;
 
+#ifndef _WIN32
   struct data;
 
   struct port {
@@ -96,6 +102,9 @@ class TestSignals : public QObject {
   pw_filter* filter = nullptr;
 
   pw_filter_state state = PW_FILTER_STATE_UNCONNECTED;
+#else
+  std::atomic<bool> enabled{false};
+#endif
 
   uint n_samples = 0U;
 
@@ -121,9 +130,13 @@ class TestSignals : public QObject {
 
   void set_frequency(const float& value);
 
+#ifndef _WIN32
   [[nodiscard]] auto get_node_id() const -> uint;
 
   void set_active(const bool& state) const;
+#endif
+
+  void generate(std::span<float> left, std::span<float> right, uint rate);
 
   auto white_noise() -> float;
 
@@ -133,6 +146,7 @@ class TestSignals : public QObject {
   pw::Manager* pm = nullptr;
 
   QTimer tone_timer;
+#ifndef _WIN32
   std::vector<pw_proxy*> hearing_links;
 
   spa_hook listener{};
@@ -142,6 +156,7 @@ class TestSignals : public QObject {
   uint node_id = 0U;
 
   std::vector<pw_proxy*> list_proxies;
+#endif
 
   std::random_device rd;
 

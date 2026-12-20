@@ -1,8 +1,50 @@
 configure_file(config.h.in config.h @ONLY)
 
-add_subdirectory(contents)
-
 add_executable(easyeffects)
+
+if(WIN32)
+    if(BUILD_TESTING)
+        target_sources(easyeffects PRIVATE windows/self_test.cpp)
+        set_source_files_properties(main.cpp PROPERTIES COMPILE_DEFINITIONS EE_WINDOWS_TESTS)
+    endif()
+    set(audio_manager windows/audio_manager.hpp)
+    set(audio_page contents/ui/WindowsAudioPage.qml)
+    set(qml_options NO_CACHEGEN)
+    target_sources(easyeffects PRIVATE
+        windows/audio_manager.cpp
+        windows/audio_sessions.cpp
+        windows/wasapi.cpp
+        windows/stream_effects.cpp
+        windows/easyeffects.rc
+    )
+    set_target_properties(easyeffects PROPERTIES WIN32_EXECUTABLE TRUE OUTPUT_NAME EasyEffects)
+    target_include_directories(easyeffects PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/windows)
+    target_compile_definitions(easyeffects PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(easyeffects PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wa,-mbig-obj>)
+    target_link_libraries(easyeffects PRIVATE ole32 uuid avrt propsys runtimeobject dl miniaudio winmm PkgConfig::SAMPLERATE)
+    qt_add_resources(easyeffects "icons" PREFIX "/" FILES
+        contents/icons/com.github.wwmm.easyeffects.svg
+        contents/icons/com.github.wwmm.easyeffects-symbolic.svg
+        contents/icons/com.github.wwmm.easyeffects-off-symbolic.svg)
+else()
+    add_subdirectory(contents)
+    set(audio_manager pw_manager.hpp)
+    set(audio_page contents/ui/PipeWirePage.qml)
+    target_sources(easyeffects PRIVATE
+        pw_manager.cpp
+        pw_client_manager.cpp
+        pw_device_manager.cpp
+        pw_link_manager.cpp
+        pw_metadata_manager.cpp
+        pw_module_manager.cpp
+        pw_node_manager.cpp
+        pw_model_clients.cpp
+        pw_model_modules.cpp
+        stream_input_effects.cpp
+        stream_output_effects.cpp
+    )
+    target_link_libraries(easyeffects PRIVATE PkgConfig::LIBPIPEWIRE)
+endif()
 
 kde_target_enable_exceptions(easyeffects PRIVATE)
 
@@ -19,6 +61,7 @@ set_source_files_properties(
 qt_policy(SET QTP0004 NEW)
 
 qt_add_qml_module(easyeffects
+    ${qml_options}
     URI ee.ui
     VERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     SOURCES
@@ -58,7 +101,7 @@ qt_add_qml_module(easyeffects
         multiband_gate.hpp
         pitch.hpp
         presets_manager.hpp
-        pw_manager.hpp
+        ${audio_manager}
         pw_model_nodes.hpp
         reverb.hpp
         rnnoise.hpp
@@ -122,7 +165,7 @@ qt_add_qml_module(easyeffects
         contents/ui/MenuAddPlugins.qml
         contents/ui/PageStreamsEffects.qml
         contents/ui/Pitch.qml
-        contents/ui/PipeWirePage.qml
+        ${audio_page}
         contents/ui/PluginNotAvailable.qml
         contents/ui/PreferencesSheet.qml
         contents/ui/LspPreMixDialog.qml
@@ -228,15 +271,6 @@ target_sources(easyeffects PRIVATE
     presets_rnnoise_manager.cpp
     presets_manager.cpp
     presets_list_model.cpp
-    pw_manager.cpp
-    pw_client_manager.cpp
-    pw_device_manager.cpp
-    pw_link_manager.cpp
-    pw_metadata_manager.cpp
-    pw_module_manager.cpp
-    pw_node_manager.cpp
-    pw_model_clients.cpp
-    pw_model_modules.cpp
     pw_model_nodes.cpp
     resampler.cpp
     reverb.cpp
@@ -249,8 +283,6 @@ target_sources(easyeffects PRIVATE
     speex_preset.cpp
     stereo_tools.cpp
     stereo_tools_preset.cpp
-    stream_input_effects.cpp
-    stream_output_effects.cpp
     tags_plugin_name.cpp
     test_signals.cpp
     util.cpp
@@ -283,7 +315,6 @@ target_link_libraries(easyeffects PRIVATE
     GSL::gsl
     GSL::gslcblas
     #SoundTouch::SoundTouch # As of SoundTouch 2.4.0 its cmake files are bugged
-    PkgConfig::LIBPIPEWIRE
     PkgConfig::LIBLILV
     PkgConfig::LIBEBUR128
     PkgConfig::LIBFFTW3

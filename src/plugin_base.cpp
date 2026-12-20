@@ -18,16 +18,19 @@
  */
 
 #include "plugin_base.hpp"
+#ifndef _WIN32
 #include <pipewire/filter.h>
 #include <pipewire/keys.h>
 #include <pipewire/loop.h>
 #include <pipewire/port.h>
 #include <pipewire/properties.h>
 #include <pipewire/thread-loop.h>
+#endif
 #include <qnamespace.h>
 #include <qobjectdefs.h>
 #include <qthread.h>
 #include <qtimer.h>
+#ifndef _WIN32
 #include <spa/node/io.h>
 #include <spa/param/latency-utils.h>
 #include <spa/param/latency.h>
@@ -38,6 +41,7 @@
 #include <spa/utils/defs.h>
 #include <spa/utils/dict.h>
 #include <spa/utils/hook.h>
+#endif
 #include <sys/types.h>
 #include <KLocalizedString>
 #include <QString>
@@ -59,6 +63,7 @@
 #include "tags_plugin_name.hpp"
 #include "util.hpp"
 
+#ifndef _WIN32
 namespace {
 
 void on_process(void* userdata, spa_io_position* position) {
@@ -301,6 +306,7 @@ const struct pw_filter_events filter_events = {
 };
 
 }  // namespace
+#endif
 
 PluginBase::PluginBase(std::string tag,
                        QString plugin_name,
@@ -318,6 +324,7 @@ PluginBase::PluginBase(std::string tag,
       pm(pipe_manager),
       baseWorker(new PluginBaseWorker),
       native_ui_timer(new QTimer(this)) {
+#ifndef _WIN32
   QString description;
   QString description_pipeline;
 
@@ -430,6 +437,7 @@ PluginBase::PluginBase(std::string tag,
   }
 
   pm->sync_wait_unlock();
+#endif
 
   native_ui_timer->setInterval(static_cast<long>(1000.0 / DbMain::lv2uiUpdateFrequency()));
 
@@ -452,6 +460,7 @@ PluginBase::PluginBase(std::string tag,
 }
 
 PluginBase::~PluginBase() {
+#ifndef _WIN32
   pm->lock();
 
   if (listener.link.next != nullptr || listener.link.prev != nullptr) {
@@ -461,6 +470,7 @@ PluginBase::~PluginBase() {
   pw_filter_destroy(filter);
 
   pm->sync_wait_unlock();
+#endif
 
   stop_worker();
 }
@@ -474,6 +484,7 @@ void PluginBase::stop_worker() {
 
 void PluginBase::reset() {}
 
+#ifndef _WIN32
 auto PluginBase::connect_to_pw() -> bool {
   if (pm->connection_lost) {
     return false;
@@ -594,6 +605,11 @@ void PluginBase::disconnect_from_pw() {
 
   util::debug(std::format("{}{} is disconnected", log_tag, name.toStdString()));
 }
+#else
+void PluginBase::disconnect_from_pw() {
+  connected_to_pw = false;
+}
+#endif
 
 void PluginBase::clear_data() {}
 
@@ -719,8 +735,29 @@ void PluginBase::apply_gain(std::span<float>& left, std::span<float>& right, con
 
 void PluginBase::update_probe_links() {}
 
+void PluginBase::set_sidechain_device(std::optional<QString> device) {
+#ifdef _WIN32
+  if (probe_device != device) {
+    probe_device = std::move(device);
+    Q_EMIT probeDeviceChanged();
+  }
+#else
+  pm->destroy_links(sidechain_links);
+  sidechain_links.clear();
+  if (device) {
+    auto input = pm->model_nodes.get_node_by_name(*device);
+    if (input.serial == SPA_ID_INVALID) {
+      input = pm->ee_source_node;
+    }
+    sidechain_links = pm->link_nodes(input.id, get_node_id(), true);
+  }
+#endif
+}
+
 void PluginBase::update_filter_params() {
+#ifndef _WIN32
   pw_loop_invoke(pw_thread_loop_get_loop(pm->thread_loop), update_filter, 1, nullptr, 0, false, this);  // NOLINT
+#endif
 }
 
 float PluginBase::getInputLevelLeft() const {
@@ -740,5 +777,5 @@ float PluginBase::getOutputLevelRight() const {
 }
 
 bool PluginBase::hasNativeUi() {
-  return lv2_wrapper->has_ui();
+  return lv2_wrapper && lv2_wrapper->has_ui();
 }

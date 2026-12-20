@@ -1,0 +1,84 @@
+# Easy Effects for Windows
+
+An unofficial x64 port of [Easy Effects](https://github.com/wwmm/easyeffects) 8.3.3, based on [dbfbd9a](https://github.com/wwmm/easyeffects/commit/dbfbd9a59d8b46d691174aa0a0cffc228158ba42). The Windows changes began on 20 December 2026. This fork keeps the original Qt Quick / Kirigami interface, input and output chains, plugin controls, preset format and spectrum display. Windows Core Audio and WASAPI replace PipeWire on Windows. Linux builds still use PipeWire.
+
+## Run it
+
+Use Windows 11 x64. Run `EasyEffects-Setup-x64.exe` for a per-user installation, or extract **the entire** `EasyEffects-Windows-x64.zip` and open `EasyEffects\EasyEffects.exe`. Keep its DLLs, plugins and data beside it. The portable and installed versions use the same per-user settings. These are unsigned development builds.
+
+**Try it first with a file.** Choose **Output → Add effect → Equalizer**. Open **Routing → Playback**, select your speakers or headphones under **Listen on**, then choose **Open audio** and select a WAV, MP3 or FLAC file. Return to **Output effects**. Move a band, or switch **Effects** off and on to compare. No virtual device is required for this. You can also use **Routing → Test signal** at low volume.
+
+Audio capture starts off. **Stop all** on the routing page stops audio devices, file playback and test signals. The **Effects** button bypasses processing while audio keeps flowing. Routes only start on launch if you explicitly enable **Resume routes on startup**. File playback, test signals and headphone monitoring never resume automatically.
+
+## Process desktop sound
+
+[WASAPI loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording) copies a playback device's mix. Audio still plays at the original device. Use a separate path to avoid hearing the dry and processed signals together. The app rejects direct feedback loops.
+
+### With a virtual cable
+
+A virtual cable gives you an intermediate playback device even on a laptop with just one pair of speakers. A separate driver such as [VB-CABLE](https://vb-audio.com/Cable/) is optional, supplied by its vendor and installed separately. Easy Effects does not install a driver or change your Windows default devices.
+
+1. In **Routing → Playback**, explicitly choose your physical headphones or speakers under **Listen on**.
+2. Under **Capture from**, select **Loopback · CABLE Input**. Turn on **Process playback**. Alternatively, capture **Input · CABLE Output** when assigning apps manually in Windows.
+3. For selected apps, play something in the app, then use **Players → App device** to route it to the loopback device. Alternatively, set the app's output to **CABLE Input** in Windows **Volume Mixer**.
+4. For all apps that follow the Windows default, choose **CABLE Input** as the default output in Windows Sound settings. Keep **Listen on** set to a specific physical device. Choose the physical device again in Windows before you close Easy Effects to get direct sound back.
+
+The cable's **Input** is a Windows playback device. Its **Output** is a Windows recording device. One path through the cable is enough. Leave Windows' own **Listen to this device** option off.
+
+### With a spare playback device
+
+Send an application to an unused playback endpoint in **Volume Mixer**. In Easy Effects, use **Loopback** for that endpoint under **Capture from** and choose a different, audible endpoint under **Listen on**. Enable **Process playback**. An endpoint that disappears when unplugged cannot be used. Muting the source in software may also mute the captured signal.
+
+Windows saves per-app device choices. Use **App device → Use Windows default** to clear a choice or **Bypass effects** to go straight to your physical device. Restart the affected app if it keeps using its old device. Some apps choose an endpoint directly. Use their settings in that case. The in-app device selector uses an undocumented Windows interface that may vary by OS build. Windows **Volume Mixer** remains available independently.
+
+## Process your microphone
+
+1. On **Input**, add an effect such as **Noise Reduction** or **Gate**.
+2. In **Routing → Microphone**, select the physical microphone and enable **Process microphone**. Windows must allow desktop apps to access the microphone.
+3. For local listening, wear headphones, start with a low monitor volume and enable **Monitor with headphones**. Leave monitoring off when using loudspeakers.
+4. To send processed audio to a call or recording, choose the playback end of a virtual cable under **Send audio to**. In the receiving app select that cable's recording end as its microphone. Set **Apps record from** to that recording end if using the **Recorders** device menu.
+5. Use **Include processed playback** only when you want to share your desktop mix too. Keep the receiving call out of the mix to avoid echo.
+
+Use two independent paths for simultaneous desktop capture and microphone export. Never send processed audio back to a device you are capturing. The app checks endpoint IDs and common cable pairs, but cannot detect every external mixer or physical connection.
+
+## Presets, settings and limitations
+
+- **Presets** saves and loads the upstream JSON format. Imported presets referencing impulse responses or noise models also need their original files. Set up per-device autoload rules again on Windows because WASAPI endpoint IDs differ from Linux node names.
+- Settings live under `%LOCALAPPDATA%\easyeffects`. Presets, impulses and user models use `%APPDATA%\easyeffects`. Uninstall preserves them.
+- Processing is stereo float at 48 kHz in 256-frame blocks. Shared mode converts device formats. Independent devices add buffering and can drift. Virtual cables and some effects add latency.
+- The package includes the audio engines needed by the 33 effects. The main Easy Effects controls are used for LV2 plugins. Separate Linux plugin editors, PipeWire graph tools, Linux portals and Linux device profiles are unavailable on Windows.
+- Windows exclusive-mode and protected streams may be unavailable to loopback. Windows does not provide a built-in Easy Effects virtual microphone or transparent system insert. The routing instructions above are required for other apps.
+- If a device disconnects, select an available device and click **Refresh**. Check Windows shared mode, the Volume Mixer and microphone privacy settings if audio does not start. If **Listen on** follows the Windows default, make sure that default is different from the capture device.
+
+## Build from source
+
+Start in a short checkout path without spaces on an NTFS volume. Some upstream Makefiles use unquoted paths. The packaged app itself supports paths with spaces.
+
+Install Git for Windows, Python 3.11 or newer, Visual Studio 2022 with the Desktop development with C++ workload and x64 redistributable files, and stable Rust with the `x86_64-pc-windows-msvc` toolchain. Use a current Windows PowerShell or PowerShell 7 shell with `git`, `python`, `cargo`, `curl.exe` and `tar.exe` on PATH. The build downloads several gigabytes and needs room for the toolchain and intermediate objects.
+
+```powershell
+git -c core.longpaths=true clone https://github.com/T-R3x3r/easyeffects-windows.git
+Set-Location easyeffects-windows
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\build.ps1 -Jobs 3
+```
+
+The script verifies the MSYS2 base archive, installs the UCRT64 dependencies in `build\msys64`, downloads pinned effect sources, applies the Windows patches, compiles the plugins and app, runs tests, and packages `dist\EasyEffects`, a ZIP, an NSIS installer and SHA-256 checksums. Existing output folders are preserved. A subsequent build uses a timestamped subdirectory. MSYS2 is rolling release, so toolchain versions may differ. The exact package inventory is written to `build\msys-packages.txt`.
+
+- `-WasapiTest` adds a silent integration test using the default playback device. It needs a working Windows audio service and an active output.
+- `-SkipPlugins` reuses a complete previous plugin build. `-SkipInstaller` omits NSIS.
+- `-MsysRoot C:\msys64` uses an existing prepared MSYS2 installation. Run `bash windows/build.sh dependencies` in its UCRT64 shell first. Only the default private installation is bootstrapped automatically.
+- If the MSVC redistributable directory is elsewhere, set `VCToolsRedistDir` to the MSVC redistributable version directory containing `x64\Microsoft.VC*.CRT`.
+
+To check the portable build after extraction run
+
+```powershell
+python windows/check.py dist/EasyEffects --native --wasapi
+```
+
+The test harness removes development directories from PATH, uses a Qt test profile, renders the app, exercises the effects and bypasses, imports a generated impulse and checks preset restoration. Logs and app-window images are saved under `build\windows-check`. The optional WASAPI test processes generated data and writes silence to the playback device. The test suite does not record your microphone or change other apps' Windows audio settings.
+
+## Source and notices
+
+[Windows fork and build scripts](https://github.com/T-R3x3r/easyeffects-windows) · [Upstream](https://github.com/wwmm/easyeffects) · [Third-party notices](THIRD-PARTY.md)
+
+Easy Effects is copyright Wellington Wallace and the Easy Effects contributors. The fork is distributed under the GNU General Public License, version 3 or later. See `LICENSE` in the source or `LICENSE.txt` in the package. External components retain their own licenses. This port is maintained independently of upstream.

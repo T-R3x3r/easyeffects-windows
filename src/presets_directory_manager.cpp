@@ -45,7 +45,9 @@ DirectoryManager::DirectoryManager()
       autoload_output_dir(app_data_dir / "autoload/output") {
   createUserDirectories();
 
+#ifndef _WIN32
   xdg_migration();
+#endif
 
   /**
    * Initialize input and output directories for community presets.

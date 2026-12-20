@@ -19,8 +19,10 @@
 
 #pragma once
 
+#ifndef _WIN32
 #include <pipewire/node.h>
 #include <pipewire/proxy.h>
+#endif
 #include <qabstractitemmodel.h>
 #include <qcoreapplication.h>
 #include <qhash.h>

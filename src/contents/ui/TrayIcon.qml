@@ -36,7 +36,8 @@ SystemTrayIcon {
     readonly property string iconName: DbMain.bypass ? `${applicationId}-off-symbolic` : `${applicationId}-symbolic`
 
     visible: DbMain.showTrayIcon && canUseSysTray
-    icon.name: iconName
+    icon.name: Qt.platform.os === "windows" ? "" : iconName
+    icon.source: Qt.platform.os === "windows" ? "qrc:/contents/icons/" + (DbMain.bypass ? iconName : applicationId) + ".svg" : ""
     tooltip: applicationName
 
     onActivated: {

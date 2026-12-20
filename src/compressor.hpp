@@ -19,7 +19,6 @@
 
 #pragma once
 
-#include <pipewire/proxy.h>
 #include <qqmlintegration.h>
 #include <qtmetamacros.h>
 #include <sys/types.h>
@@ -90,8 +89,6 @@ class Compressor : public PluginBase {
   float envelope_left = 0.0F, envelope_right = 0.0F;
 
   DbCompressor* settings = nullptr;
-
-  std::vector<pw_proxy*> list_proxies;
 
   void update_sidechain_links();
 };

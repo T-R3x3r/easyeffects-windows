@@ -53,7 +53,7 @@ Kirigami.ApplicationWindow {
             pipelineInstance: StreamInputEffects
         },
         2: {
-            page: Qt.resolvedUrl("./PipeWirePage.qml"),
+            page: Qt.resolvedUrl(Qt.platform.os === "windows" ? "./WindowsAudioPage.qml" : "./PipeWirePage.qml"),
             pageType: 2,
             streamDB: null,
             pluginsDB: null,
@@ -62,6 +62,7 @@ Kirigami.ApplicationWindow {
     }
 
     property var trayIcon: null
+    property int routingTab: 0
 
     onVisibleChanged: {
         if (appWindow.visible) {
@@ -136,6 +137,8 @@ Kirigami.ApplicationWindow {
             return;
 
         let args = {};
+        if (info.pageType === 2 && Qt.platform.os === "windows")
+            args.initialTab = routingTab;
 
         if (info.pageType !== 2) {
             args.pageType = info.pageType;
@@ -189,6 +192,18 @@ Kirigami.ApplicationWindow {
 
         function onVisiblePageChanged() {
             appWindow.openMappedPage(DbMain.visiblePage);
+        }
+    }
+
+    Connections {
+        target: Qt.platform.os === "windows" ? PwManager : null
+        ignoreUnknownSignals: true
+        function onAppMessageChanged() {
+            appWindow.showStatus(PwManager.appMessage);
+        }
+        function onStatusChanged() {
+            if (DbMain.visiblePage !== 2 && PwManager.error.length)
+                appWindow.showStatus(PwManager.error, Kirigami.MessageType.Error);
         }
     }
 
@@ -255,14 +270,26 @@ Kirigami.ApplicationWindow {
     Shortcut {
         sequences: ["Ctrl+Shift+I"]
         onActivated: {
-            DbMain.processAllInputs = !DbMain.processAllInputs;
+            if (Qt.platform.os === "windows")
+                PwManager.microphone = !PwManager.microphone;
+            else
+                DbMain.processAllInputs = !DbMain.processAllInputs;
         }
     }
 
     Shortcut {
         sequences: ["Ctrl+Shift+O"]
         onActivated: {
-            DbMain.processAllOutputs = !DbMain.processAllOutputs;
+            if (Qt.platform.os === "windows") {
+                if (!PwManager.feed.length && !PwManager.playback) {
+                    appWindow.routingTab = 0;
+                    DbMain.visiblePage = 2;
+                } else {
+                    PwManager.playback = !PwManager.playback;
+                }
+            } else {
+                DbMain.processAllOutputs = !DbMain.processAllOutputs;
+            }
         }
     }
 
@@ -327,7 +354,7 @@ Kirigami.ApplicationWindow {
                 overflowIconName: "overflow-menu-left"
                 actions: [
                     Kirigami.Action {
-                        text: i18n("PipeWire") // qmllint disable
+                        text: Qt.platform.os === "windows" ? i18n("Audio routing") : i18n("PipeWire") // qmllint disable
                         icon.name: "draw-arrow-back-symbolic"
                         visible: DbMain.visiblePage === 2
                         onTriggered: {
@@ -357,7 +384,7 @@ Kirigami.ApplicationWindow {
             RowLayout {
                 id: segmentedButton
 
-                readonly property bool hasEnoughWidth: appWindow.width >= Kirigami.Units.gridUnit * 40
+                readonly property bool hasEnoughWidth: appWindow.width >= Kirigami.Units.gridUnit * (Qt.platform.os === "windows" ? 48 : 40)
                 readonly property int display: (!Kirigami.Settings.isMobile && hasEnoughWidth) ? Controls.ToolButton.TextBesideIcon : Controls.ToolButton.IconOnly
 
                 spacing: Kirigami.Units.smallSpacing
@@ -431,6 +458,29 @@ Kirigami.ApplicationWindow {
 
                     Controls.ButtonGroup.group: navButtonGroup
                 }
+                Controls.ToolButton {
+                    visible: Qt.platform.os === "windows" && PwManager.fileName.length > 0 && DbMain.visiblePage !== 2
+                    icon.name: "media-playback-stop-symbolic"
+                    text: i18n("Stop file")
+                    display: Controls.ToolButton.IconOnly
+                    onClicked: PwManager.stopFile()
+                    Controls.ToolTip.text: Qt.platform.os === "windows" ? i18n("Stop %1", PwManager.fileName) : ""
+                    Controls.ToolTip.visible: hovered
+                }
+                Controls.ToolButton {
+                    objectName: "routingButton"
+                    visible: Qt.platform.os === "windows" && DbMain.visiblePage !== 2
+                    text: i18n("Routing")
+                    display: Controls.ToolButton.TextBesideIcon
+                    icon.name: "audio-card-symbolic"
+                    icon.color: Qt.platform.os !== "windows" ? Kirigami.Theme.textColor : PwManager.error.length ? Kirigami.Theme.negativeTextColor : PwManager.running ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.textColor
+                    onClicked: {
+                        appWindow.routingTab = DbMain.visiblePage === 1 ? 1 : 0;
+                        DbMain.visiblePage = 2;
+                    }
+                    Controls.ToolTip.text: Qt.platform.os === "windows" ? (PwManager.error || PwManager.status) : ""
+                    Controls.ToolTip.visible: hovered
+                }
             }
 
             Kirigami.ActionToolBar {
@@ -458,8 +508,9 @@ Kirigami.ApplicationWindow {
                         }
                     },
                     Kirigami.Action {
-                        text: i18n("PipeWire") // qmllint disable
+                        text: Qt.platform.os === "windows" ? i18n("Audio routing") : i18n("PipeWire") // qmllint disable
                         icon.name: "network-server-symbolic"
+                        visible: Qt.platform.os !== "windows"
                         displayHint: Kirigami.DisplayHint.AlwaysHide
                         onTriggered: {
                             DbMain.visiblePage = 2;
