@@ -21,6 +21,9 @@
 #include <dlfcn.h>
 #include <ladspa.h>
 #include <sys/types.h>
+#ifdef _WIN32
+#include <QCoreApplication>
+#endif
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -96,7 +99,14 @@ static inline const char* get_ladspa_path() {
   const char* path = std::getenv("LADSPA_PATH");
 
   if (path == nullptr || path[0] == '\0') {
+#ifdef _WIN32
+    // The portable app carries its plugins next to the executable. The CMake
+    // install prefix belongs to the build machine and is never a runtime path.
+    static const auto bundled = (QCoreApplication::applicationDirPath() + "/ladspa").toUtf8();
+    path = bundled.constData();
+#else
     path = "/usr/local/lib/ladspa/:" LIB_DIR "/ladspa/:/usr/lib/ladspa/:/usr/lib64/ladspa/";
+#endif
   }
 
   return path;
