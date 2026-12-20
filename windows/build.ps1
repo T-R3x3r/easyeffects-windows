@@ -38,6 +38,7 @@ try {
     foreach ($tool in @('python.exe','cargo.exe','git.exe','curl.exe','tar.exe')) {
         $null = Get-Command $tool -CommandType Application
     }
+    Invoke-BuildTool 'python.exe' @('windows/test_package.py')
     $null = New-Item -ItemType Directory -Force -Path 'build'
     $env:MSYSTEM = 'UCRT64'
     $env:CHERE_INVOKING = '1'

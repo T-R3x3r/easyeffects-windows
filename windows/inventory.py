@@ -30,7 +30,20 @@ def packages(prefix, directory):
     database = prefix.parent / "var/lib/pacman/local"
     if not database.is_dir():
         raise FileNotFoundError(f"MSYS2 package database missing at {database}")
-    dlls = {file.name.lower() for file in directory.rglob("*.dll")}
+    dlls = set()
+    resources = set()
+    # Mirror the paths in package.copy_runtime. Some KDE packages supply only
+    # translations or data to the app, even when their libraries aren't loaded.
+    for file in directory.rglob("*"):
+        if not file.is_file():
+            continue
+        path = file.relative_to(directory).as_posix()
+        if file.suffix.lower() == ".dll":
+            dlls.add(file.name.lower())
+        elif path.startswith("data/"):
+            resources.add("ucrt64/bin/" + path)
+        elif path.startswith(("qml/", "plugins/")):
+            resources.add("ucrt64/share/qt6/" + path)
     # Include build inputs without a unique runtime DLL.
     extra = {"miniaudio", "nlohmann-json", "ladspa-sdk", "lv2", "dlfcn", "breeze-icons",
              "breeze", "kirigami", "kirigami-addons", "qqc2-desktop-style", "gcc", "headers",
@@ -44,6 +57,9 @@ def packages(prefix, directory):
         files = (package / "files").read_text(encoding="utf-8").splitlines()
         matches = sorted({entry.rsplit("/", 1)[-1] for entry in files
                           if entry.lower().endswith(".dll") and entry.rsplit("/", 1)[-1].lower() in dlls})
+        resource_count = len(resources.intersection(files))
+        if resource_count:
+            matches.append(f"{resource_count} resource files")
         if name not in extra and not matches:
             continue
         base = fields.get("BASE", "mingw-w64-" + name)
