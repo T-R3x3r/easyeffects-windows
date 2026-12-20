@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -47,6 +48,7 @@ std::vector<Endpoint> endpoints();
 std::vector<Session> sessions(const std::vector<Endpoint>& devices);
 bool setVolume(const Session& session, float volume);
 bool setMute(const Session& session, bool mute);
+std::optional<QString> appEndpoint(uint32_t pid, bool capture);
 QString routeApplication(uint32_t pid, bool capture, const QString& device);
 
 struct Source {

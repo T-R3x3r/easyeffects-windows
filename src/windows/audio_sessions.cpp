@@ -106,6 +106,11 @@ bool visit(IMMDeviceEnumerator* devices, const QString& id, Visitor visitor) {
   return false;
 }
 
+}  // namespace
+
+// Keep the WinRT interface externally visible. An internal-linkage abstract
+// class has no possible implementation in this translation unit. GCC can
+// then optimize a call through the COM vtable to an unreachable branch.
 // Optional, explicit per-application endpoint selection. The two Windows
 // versions expose the same method at slot 19 after IInspectable. Query the
 // known interfaces only and fall back to the Volume Mixer when unavailable.
@@ -131,6 +136,73 @@ struct AudioPolicy : IInspectable {
   virtual HRESULT STDMETHODCALLTYPE addChatContext() = 0;
   virtual HRESULT STDMETHODCALLTYPE removeChatContext() = 0;
   virtual HRESULT STDMETHODCALLTYPE setEndpoint(UINT32 pid, EDataFlow flow, ERole role, HSTRING device) = 0;
+  virtual HRESULT STDMETHODCALLTYPE getEndpoint(UINT32 pid, EDataFlow flow, ERole role, HSTRING* device) = 0;
+};
+
+namespace {
+constexpr IID policyIDs[] = {
+    {0xab3d4648, 0xe242, 0x459f, {0xb0, 0x2f, 0x54, 0x1c, 0x70, 0x30, 0x63, 0x24}},
+    {0x2a59116d, 0x6c4f, 0x45e0, {0xa7, 0x4f, 0x70, 0x7e, 0x3f, 0xef, 0x92, 0x58}}};
+constexpr auto prefix = u"\\\\?\\SWD#MMDEVAPI#";
+
+QString suffix(bool capture) {
+  return capture ? QStringLiteral("#{2eef81be-33fa-4800-9670-1cd474972c3f}")
+                 : QStringLiteral("#{e6327cad-dcec-4949-ae8a-991e976a79d2}");
+}
+
+struct Runtime {
+  HRESULT initialized = RoInitialize(RO_INIT_SINGLETHREADED);
+  ~Runtime() {
+    if (SUCCEEDED(initialized)) RoUninitialize();
+  }
+};
+
+struct ScopedString {
+  HSTRING value = nullptr;
+  ~ScopedString() { WindowsDeleteString(value); }
+};
+
+struct AppRouting {
+  Runtime runtime;
+  ComPtr<AudioPolicy> policy;
+  HRESULT result;
+  const uint32_t pid;
+  const EDataFlow flow;
+
+  AppRouting(uint32_t process, bool capture) : pid(process), flow(capture ? eCapture : eRender) {
+    ScopedString className;
+    constexpr wchar_t name[] = L"Windows.Media.Internal.AudioPolicyConfig";
+    result = WindowsCreateString(name, std::size(name) - 1, &className.value);
+    if (SUCCEEDED(result)) {
+      for (const auto& iid : policyIDs) {
+        result = RoGetActivationFactory(className.value, iid, reinterpret_cast<void**>(policy.ReleaseAndGetAddressOf()));
+        if (SUCCEEDED(result)) break;
+      }
+    }
+  }
+
+  HRESULT read(ERole role, QString& device) const {
+    if (FAILED(result)) return result;
+    ScopedString value;
+    auto hr = policy->getEndpoint(pid, flow, role, &value.value);
+    if (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) hr = S_OK;
+    if (SUCCEEDED(hr)) {
+      UINT32 size = 0;
+      const auto* text = WindowsGetStringRawBuffer(value.value, &size);
+      device = QString::fromWCharArray(text, size);
+    }
+    return hr;
+  }
+
+  HRESULT write(ERole role, const QString& path) const {
+    if (FAILED(result)) return result;
+    ScopedString value;
+    if (!path.isEmpty()) {
+      const auto hr = WindowsCreateString(path.toStdWString().c_str(), path.size(), &value.value);
+      if (FAILED(hr)) return hr;
+    }
+    return policy->setEndpoint(pid, flow, role, value.value);
+  }
 };
 
 }  // namespace
@@ -221,43 +293,32 @@ bool setMute(const Session& session, bool state) {
       });
 }
 
+std::optional<QString> appEndpoint(uint32_t pid, bool capture) {
+  AppRouting app(pid, capture);
+  QString path;
+  if (FAILED(app.read(eMultimedia, path))) return {};
+  if (path.isEmpty()) return QString{};
+  const auto tail = suffix(capture);
+  if (!path.startsWith(prefix, Qt::CaseInsensitive) || !path.endsWith(tail, Qt::CaseInsensitive)) return {};
+  path.chop(tail.size());
+  return path.mid(QStringView(prefix).size());
+}
+
 QString routeApplication(uint32_t pid, bool capture, const QString& device) {
   if (pid == 0 || pid == GetCurrentProcessId()) {
     return QStringLiteral("This session cannot be moved.");
   }
-  constexpr IID ids[] = {
-      {0xab3d4648, 0xe242, 0x459f, {0xb0, 0x2f, 0x54, 0x1c, 0x70, 0x30, 0x63, 0x24}},
-      {0x2a59116d, 0x6c4f, 0x45e0, {0xa7, 0x4f, 0x70, 0x7e, 0x3f, 0xef, 0x92, 0x58}}};
-  const auto initialized = RoInitialize(RO_INIT_SINGLETHREADED);
-  ComPtr<AudioPolicy> policy;
-  HSTRING className = nullptr;
-  constexpr wchar_t name[] = L"Windows.Media.Internal.AudioPolicyConfig";
-  auto hr = WindowsCreateString(name, std::size(name) - 1, &className);
-  if (SUCCEEDED(hr)) {
-    for (const auto& iid : ids) {
-      hr = RoGetActivationFactory(className, iid, reinterpret_cast<void**>(policy.GetAddressOf()));
-      if (SUCCEEDED(hr)) {
-        break;
-      }
-    }
-  }
-  WindowsDeleteString(className);
-  HSTRING target = nullptr;
-  if (SUCCEEDED(hr) && !device.isEmpty()) {
-    const auto path = QStringLiteral("\\\\?\\SWD#MMDEVAPI#") + device +
-        (capture ? QStringLiteral("#{2eef81be-33fa-4800-9670-1cd474972c3f}")
-                 : QStringLiteral("#{e6327cad-dcec-4949-ae8a-991e976a79d2}"));
-    hr = WindowsCreateString(path.toStdWString().c_str(), path.size(), &target);
-  }
-  for (const auto role : {eMultimedia, eConsole}) {
-    if (SUCCEEDED(hr) && policy) {
-      hr = policy->setEndpoint(pid, capture ? eCapture : eRender, role, target);
-    }
-  }
-  policy.Reset();
-  WindowsDeleteString(target);
-  if (SUCCEEDED(initialized)) {
-    RoUninitialize();
+  AppRouting app(pid, capture);
+  const auto path = device.isEmpty() ? QString{} : QString::fromUtf16(prefix) + device + suffix(capture);
+  // A partial update would make games and media apps use different devices.
+  // Read each existing per-app preference before changing either role.
+  QString music, console;
+  auto hr = app.read(eMultimedia, music);
+  if (SUCCEEDED(hr)) hr = app.read(eConsole, console);
+  if (SUCCEEDED(hr) && music != path) hr = app.write(eMultimedia, path);
+  if (SUCCEEDED(hr) && console != path) {
+    hr = app.write(eConsole, path);
+    if (FAILED(hr) && music != path) app.write(eMultimedia, music);
   }
   return FAILED(hr) ? QStringLiteral("Windows could not move this app (0x%1). Use the Volume Mixer instead.")
                           .arg(uint32_t(hr), 8, 16, QLatin1Char('0')) : QString{};

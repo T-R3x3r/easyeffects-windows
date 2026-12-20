@@ -77,6 +77,10 @@ python windows/check.py dist/EasyEffects --native --wasapi
 
 The test harness removes development directories from PATH, uses a Qt test profile, renders the app, exercises the effects and bypasses, imports a generated impulse and checks preset restoration. Logs and app-window images are saved under `build\windows-check`. The optional WASAPI test processes generated data and writes silence to the playback device. The test suite does not record your microphone or change other apps' Windows audio settings.
 
+### Checking per-app controls
+
+Run `./build/w/bin/windows_session_test.exe` from an MSYS2 UCRT64 shell with the built DLLs on PATH. It creates a separate silent child with a nonpersistent playback session. It checks enumeration, mute, volume and the availability of the Windows endpoint interface. Passing `--test-assignment` additionally assigns the child to its current output, reads back the endpoint ID and removes the assignment. It only does this when the test program has no prior multimedia override. It never routes other applications.
+
 ## Source and notices
 
 [Windows fork and build scripts](https://github.com/T-R3x3r/easyeffects-windows) · [Upstream](https://github.com/wwmm/easyeffects) · [Third-party notices](THIRD-PARTY.md)

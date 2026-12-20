@@ -136,5 +136,11 @@ if(BUILD_TESTING)
         target_include_directories(windows_audio_queue_test PRIVATE src)
         add_test(NAME windows-audio-queue COMMAND windows_audio_queue_test)
         set_tests_properties(windows-audio-queue PROPERTIES TIMEOUT 20)
+
+        # Manual integration test requiring an active Windows playback device.
+        add_executable(windows_session_test util/tests/windows_session.cpp src/windows/audio_sessions.cpp)
+        target_compile_definitions(windows_session_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+        target_include_directories(windows_session_test PRIVATE src)
+        target_link_libraries(windows_session_test PRIVATE Qt6::Core ole32 uuid propsys runtimeobject)
     endif()
 endif()
