@@ -66,7 +66,10 @@ def main():
 
     def archive(repo, revision, filename, paths=()):
         dest = (args.cache / (filename + ".tar.gz")).resolve()
-        subprocess.run(["git", "-C", str(repo), "archive", "--prefix=" + filename + "/",
+        # For a partial Windows checkout, the Git default would unpack the
+        # whole tree just to get its attributes, including the reserved name.
+        attrs = ["--worktree-attributes"] if paths else []
+        subprocess.run(["git", "-C", str(repo), "archive", *attrs, "--prefix=" + filename + "/",
                         "-o", str(dest), revision, "--", *paths], check=True)
         return dest
 
