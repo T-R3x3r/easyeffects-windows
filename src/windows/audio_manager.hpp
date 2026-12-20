@@ -34,6 +34,11 @@ class Manager : public QObject {
   Q_PROPERTY(bool allowSidechains READ allowSidechains WRITE setAllowSidechains NOTIFY routingChanged)
   Q_PROPERTY(QString sidechainWarning READ sidechainWarning NOTIFY statusChanged)
   Q_PROPERTY(QString suggestedCable READ suggestedCable NOTIFY statusChanged)
+  Q_PROPERTY(QVariantMap playbackCable READ playbackCable NOTIFY statusChanged)
+  Q_PROPERTY(QVariantMap recordingCable READ recordingCable NOTIFY statusChanged)
+  Q_PROPERTY(bool temporaryPlayback READ temporaryPlayback NOTIFY statusChanged)
+  Q_PROPERTY(bool temporaryRecording READ temporaryRecording NOTIFY statusChanged)
+  Q_PROPERTY(QString defaultWarning READ defaultWarning NOTIFY statusChanged)
   Q_PROPERTY(QUrl cablePackage READ cablePackage CONSTANT)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
   Q_PROPERTY(QString error READ error NOTIFY statusChanged)
@@ -73,6 +78,13 @@ class Manager : public QObject {
   [[nodiscard]] bool running() const;
   [[nodiscard]] bool allowSidechains() const;
   [[nodiscard]] QString suggestedCable() const;
+  [[nodiscard]] QVariantMap playbackCable() const;
+  [[nodiscard]] QVariantMap recordingCable() const;
+  [[nodiscard]] bool temporaryPlayback() const;
+  [[nodiscard]] bool temporaryRecording() const;
+  [[nodiscard]] QString defaultWarning() const;
+  Q_INVOKABLE void switchDefault(bool recording, const QString& confirmed, bool includeCalls);
+  Q_INVOKABLE void restoreDefault(bool recording);
   [[nodiscard]] QUrl cablePackage() const;
   [[nodiscard]] QString sidechainWarning() const;
   [[nodiscard]] uint64_t processedFrames() const;
@@ -116,6 +128,7 @@ class Manager : public QObject {
   void schedule();
   void configure();
   void updateSessions();
+  void reconcileDefaults();
   void onDeviceChanged(bool output);
   void saveRoutes();
   void routeStream(uint id, bool enable, bool reset = false);

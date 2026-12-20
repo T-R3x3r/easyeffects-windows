@@ -23,6 +23,7 @@
 #include "easyeffects_db_convolver.h"
 #include "easyeffects_db_deepfilternet.h"
 #include "audio_graph.hpp"
+#include "default_device.hpp"
 #include "db_manager.hpp"
 #include "effects_base.hpp"
 #include "presets_manager.hpp"
@@ -135,7 +136,18 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
     return nullptr;
   };
   check(!manager.running(), "No auto-started audio");
-  if (mode == "ipc") {
+  if (mode == "defaults") {
+    // runDefaultDeviceHelper uses a fake policy for every test subprocess.
+    DefaultDevice playback, recording;
+    check(playback.start("test-output", false, false) == SwitchResult::active, "Start playback default guard");
+    check(recording.start("test-input", true, true) == SwitchResult::active, "Start recording default guard with calls");
+    check(playback.target() == "test-output" && !playback.exited(), "Keep playback guard alive");
+    check(recording.stop(), "Restore all recording roles on pipe close");
+    check(!playback.exited(), "Independent playback guard");
+    check(playback.stop() && playback.target().isEmpty(), "Restore playback roles on pipe close");
+    check(playback.start("invalid", false, false) == SwitchResult::unavailable, "Refuse an invalid endpoint");
+    check(!manager.running(), "No audio stream during the simulated switch");
+  } else if (mode == "ipc") {
     auto command = [&](const QStringList& arguments) {
       QProcess secondary;
       secondary.start(QCoreApplication::applicationFilePath(), arguments);
@@ -213,6 +225,18 @@ int runTests(QQuickWindow* window, EffectsBase& input, EffectsBase& output) {
       waitForEvents(250);
     } else {
       check(false, "Optional cable help");
+    }
+    if (auto* dialog = window->findChild<QObject*>("defaultDialog")) {
+      dialog->setProperty("deviceLabel", QStringLiteral("CABLE Input (VB-Audio Virtual Cable)"));
+      QMetaObject::invokeMethod(dialog, "open");
+      grab("confirm");
+      check(dialog->property("visible").toBool() && visibleItem("confirmDefault"),
+            "Temporary Windows device requires confirmation");
+      QMetaObject::invokeMethod(dialog, "reject");
+      waitForEvents(250);
+      check(!manager.temporaryPlayback() && !manager.temporaryRecording(), "Cancel leaves both defaults alone");
+    } else {
+      check(false, "Temporary Windows default confirmation dialog");
     }
     const auto* picker = visibleItem("captureDevice");
     check(picker && picker->property("count").toInt() == 1 + manager.sources().size(),

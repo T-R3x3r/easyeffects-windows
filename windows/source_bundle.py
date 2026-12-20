@@ -76,7 +76,7 @@ def main():
     temporary = output.with_suffix(".zip.part")
     with zipfile.ZipFile(temporary, "w", allowZip64=True) as z:
         z.write(application, "easy-effects.tar.gz")
-        z.writestr("SOURCES.txt", sources)
+        z.write(args.directory / "licenses/SOURCES.txt", "SOURCES.txt")
         z.write("windows/README.md", "README.md")
         z.write("windows/THIRD-PARTY.md", "THIRD-PARTY.md")
         z.write("LICENSE", "LICENSE.txt")

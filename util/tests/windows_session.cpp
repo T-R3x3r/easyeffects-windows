@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <optional>
 #include "windows/wasapi.hpp"
+#include "windows/default_device.hpp"
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -143,6 +144,10 @@ int verify(bool testAssignment) {
     if (!ok) ++failures;
     return ok;
   };
+  check(defaultDeviceInterfaceAvailable(false), "Read default playback endpoint and query optional policy interface");
+  if (std::ranges::any_of(devices, [](const Endpoint& e) { return e.capture && e.isDefault; })) {
+    check(defaultDeviceInterfaceAvailable(true), "Read default recording endpoint without opening a stream");
+  }
   auto session = ownSession();
   if (check(session.has_value(), "Windows session enumeration")) {
     const auto copy = *session;

@@ -323,7 +323,7 @@ Kirigami.OverlaySheet {
                     Layout.alignment: Qt.AlignRight
 
                     Kirigami.Chip {
-                        text: Qt.platform.os === "windows" ? "Win" : "Meta"
+                        text: Qt.platform.os === "windows" ? "Ctrl" : "Meta"
                         closable: false
                         checkable: false
                         down: false
@@ -335,7 +335,7 @@ Kirigami.OverlaySheet {
                     }
 
                     Kirigami.Chip {
-                        text: "Ctrl"
+                        text: Qt.platform.os === "windows" ? "Shift" : "Ctrl"
                         closable: false
                         checkable: false
                         down: false
@@ -347,7 +347,7 @@ Kirigami.OverlaySheet {
                     }
 
                     Kirigami.Chip {
-                        text: "E"
+                        text: Qt.platform.os === "windows" ? "F9" : "E"
                         closable: false
                         checkable: false
                         down: false
@@ -363,7 +363,7 @@ Kirigami.OverlaySheet {
                     Layout.alignment: Qt.AlignRight
 
                     Kirigami.Chip {
-                        text: Qt.platform.os === "windows" ? "Win" : "Meta"
+                        text: Qt.platform.os === "windows" ? "Ctrl" : "Meta"
                         closable: false
                         checkable: false
                         down: false
@@ -375,7 +375,7 @@ Kirigami.OverlaySheet {
                     }
 
                     Kirigami.Chip {
-                        text: "Ctrl"
+                        text: Qt.platform.os === "windows" ? "Shift" : "Ctrl"
                         closable: false
                         checkable: false
                         down: false
@@ -387,7 +387,7 @@ Kirigami.OverlaySheet {
                     }
 
                     Kirigami.Chip {
-                        text: "I"
+                        text: Qt.platform.os === "windows" ? "F10" : "I"
                         closable: false
                         checkable: false
                         down: false
@@ -403,7 +403,7 @@ Kirigami.OverlaySheet {
                     Layout.alignment: Qt.AlignRight
 
                     Kirigami.Chip {
-                        text: Qt.platform.os === "windows" ? "Win" : "Meta"
+                        text: Qt.platform.os === "windows" ? "Ctrl" : "Meta"
                         closable: false
                         checkable: false
                         down: false
@@ -415,7 +415,7 @@ Kirigami.OverlaySheet {
                     }
 
                     Kirigami.Chip {
-                        text: "Ctrl"
+                        text: Qt.platform.os === "windows" ? "Shift" : "Ctrl"
                         closable: false
                         checkable: false
                         down: false
@@ -427,7 +427,7 @@ Kirigami.OverlaySheet {
                     }
 
                     Kirigami.Chip {
-                        text: "O"
+                        text: Qt.platform.os === "windows" ? "F11" : "O"
                         closable: false
                         checkable: false
                         down: false

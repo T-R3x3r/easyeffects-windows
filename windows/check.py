@@ -29,7 +29,7 @@ def main():
         env["QSG_RENDER_LOOP"] = "basic"
     else:
         env["QT_QUICK_BACKEND"] = "software"
-    modes = ["ui", "dsp", "preset", "ipc"]
+    modes = ["ui", "dsp", "preset", "ipc", "defaults"]
     if args.native:
         modes.append("editors")
     if args.wasapi:

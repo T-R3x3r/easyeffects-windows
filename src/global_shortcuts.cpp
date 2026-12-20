@@ -21,11 +21,14 @@
 #include <qcontainerfwd.h>
 #ifdef _WIN32
 #include <windows.h>
+#include "windows/audio_manager.hpp"
 #include "db_manager.hpp"
 
 namespace {
 constexpr int firstHotkey = 0x4550;
-constexpr std::array<unsigned, 3> keys{'E', 'I', 'O'};
+// Win-key combinations are reserved by Windows. In particular Win+Ctrl+O
+// belongs to the on-screen keyboard.
+constexpr std::array<unsigned, 3> keys{VK_F9, VK_F10, VK_F11};
 }
 
 GlobalShortcuts::GlobalShortcuts(QObject* parent) : QObject(parent) {
@@ -49,8 +52,14 @@ void GlobalShortcuts::bind_shortcuts() {
     if (registered[i]) {
       UnregisterHotKey(nullptr, firstHotkey + i);
     }
-    registered[i] = enabled && RegisterHotKey(nullptr, firstHotkey + i, MOD_WIN | MOD_CONTROL | MOD_NOREPEAT, keys[i]);
+    registered[i] = enabled && RegisterHotKey(nullptr, firstHotkey + i, MOD_SHIFT | MOD_CONTROL | MOD_NOREPEAT, keys[i]);
     all = all && registered[i];
+  }
+  if (!all) {
+    for (int i = 0; i < int(keys.size()); ++i) {
+      if (registered[i]) UnregisterHotKey(nullptr, firstHotkey + i);
+      registered[i] = false;
+    }
   }
   DbMain::setXdgGlobalShortcutsBound(all);
 }
@@ -60,6 +69,7 @@ bool GlobalShortcuts::nativeEventFilter(const QByteArray&, void* message, qintpt
   if (msg->message != WM_HOTKEY || msg->wParam < firstHotkey || msg->wParam >= firstHotkey + keys.size()) {
     return false;
   }
+  if (!registered[msg->wParam - firstHotkey]) return false;
   switch (msg->wParam - firstHotkey) {
     case 0:
       DbMain::setBypass(!DbMain::bypass());
@@ -69,7 +79,9 @@ bool GlobalShortcuts::nativeEventFilter(const QByteArray&, void* message, qintpt
       DbStreamInputs::setListenToMic(!DbStreamInputs::listenToMic());
       break;
     case 2:
-      DbStreamOutputs::setLinkToVirtualSource(!DbStreamOutputs::linkToVirtualSource());
+      if (!pw::Manager::self().sendTo().isEmpty()) {
+        DbStreamOutputs::setLinkToVirtualSource(!DbStreamOutputs::linkToVirtualSource());
+      }
       break;
   }
   return true;

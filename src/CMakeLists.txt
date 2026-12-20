@@ -13,6 +13,7 @@ if(WIN32)
     target_sources(easyeffects PRIVATE
         windows/audio_manager.cpp
         windows/audio_sessions.cpp
+        windows/default_device.cpp
         windows/wasapi.cpp
         windows/stream_effects.cpp
         windows/easyeffects.rc

@@ -18,14 +18,22 @@ Audio capture starts off. **Stop all** on the routing page stops audio devices, 
 
 A virtual cable gives you an intermediate playback device even on a laptop with just one pair of speakers. The standard **VB-CABLE** driver by **VB-Audio** is an independent optional package. It is donationware from [www.vb-cable.com](https://www.vb-cable.com/). Donations and license purchases are welcome. Read [VB-Audio’s terms](https://vb-audio.com/Services/licensing.htm) before use, particularly for professional deployment.
 
-Use **Routing → Set up a virtual cable** for the original ZIP and vendor site. If you choose to install it, extract the entire `Optional\VBCABLE_Driver_Pack46.zip`, review the vendor readme, run `VBCABLE_Setup_x64.exe` as administrator and reboot. Check your Windows playback and recording defaults after installing a driver. The Easy Effects setup and uninstaller do not install or remove drivers. Easy Effects does not change Windows default devices.
+Use **Routing → Set up a virtual cable** for the original ZIP and vendor site. If you choose to install it, extract the entire `Optional\VBCABLE_Driver_Pack46.zip`, review the vendor readme, run `VBCABLE_Setup_x64.exe` as administrator and reboot. Check your Windows playback and recording defaults after installing a driver. The Easy Effects setup and uninstaller do not install or remove drivers. Starting a route leaves Windows defaults alone. Changing them requires a separate confirmation.
 
 1. In **Routing → Playback**, explicitly choose your physical headphones or speakers under **Listen on**.
 2. Under **Capture from**, select **Loopback · CABLE Input** or choose **Use detected virtual cable** when available. Turn on **Process playback**. Alternatively, capture **Input · CABLE Output**. The app can match the playback side automatically when there is one unambiguous cable pair.
 3. For selected apps, play something in the app, then use **Players → App device** to route it to the loopback device. Alternatively, set the app's output to **CABLE Input** in Windows **Volume Mixer**.
-4. For all apps that follow the Windows default, choose **CABLE Input** as the default output in Windows Sound settings. Keep **Listen on** set to a specific physical device. Choose the physical device again in Windows before you close Easy Effects to get direct sound back.
+4. For apps that follow the Windows default, choose **Use for Windows apps…** and review the confirmation. If the shortcut is unavailable, choose **CABLE Input** as the default output in Windows Sound settings. For a manual switch, choose the physical device again in Windows before you close Easy Effects to get direct sound back.
 
 The cable's **Input** is a Windows playback device. Its **Output** is a Windows recording device. One path through the cable is enough. Leave Windows' own **Listen to this device** option off.
+
+### Temporary Windows defaults
+
+The optional **Use for Windows apps…** shortcut appears on a running route with a detected cable pair. Explicitly select a physical device under **Listen on** or **Microphone** first. Confirm the cable name and choose whether to include the default for calls. The change is per-user. It affects apps that follow Windows defaults, including apps opened later. Apps with their own device choices can still bypass it.
+
+Use **Restore Windows default**, stop that route, or quit Easy Effects to restore the previous devices. Hiding the window with the background service enabled keeps audio active. This choice never resumes on startup. A second Easy Effects process waits on a private pipe while a temporary default is active so it can also attempt to restore the devices if the main app terminates unexpectedly.
+
+This option uses an undocumented Windows interface. If the previous device is disconnected, Windows shuts down, or both processes terminate together, you may need to select your devices again in **Sound settings**. Easy Effects leaves later manual changes alone. The Windows Volume Mixer saves separate per-app choices independently.
 
 ### With a spare playback device
 
@@ -38,7 +46,7 @@ Windows saves per-app device choices. Use **App device → Use Windows default**
 1. On **Input**, add an effect such as **Noise Reduction** or **Gate**.
 2. In **Routing → Microphone**, select the physical microphone and enable **Process microphone**. Windows must allow desktop apps to access the microphone.
 3. For local listening, wear headphones, start with a low monitor volume and enable **Monitor with headphones**. Leave monitoring off when using loudspeakers.
-4. To send processed audio to a call or recording, choose the playback end of a virtual cable under **Send audio to**. In the receiving app select that cable's recording end as its microphone. Set **Apps record from** to that recording end if using the **Recorders** device menu.
+4. To send processed audio to a call or recording, choose the playback end of a virtual cable under **Send audio to**. In the receiving app select that cable's recording end as its microphone. Set **Apps record from** to that recording end if using the **Recorders** device menu. To offer it to apps using the Windows default, review **Use for Windows apps…** on the Microphone tab.
 5. Use **Include processed playback** only when you want to share your desktop mix too. Turn **Process microphone** off to share just the playback mix. While sharing, headphone monitoring is mixed after the output effects to avoid sending the mic twice. Keep the receiving call out of the mix to avoid echo.
 
 By default, an effect’s external sidechain can reuse a source you have already enabled. To let detectors or presets open other recording devices, enable **Allow effects to open additional sidechain inputs**. Echo cancellation uses a loopback reference from the listening device.
@@ -47,6 +55,7 @@ Use two independent paths for simultaneous desktop capture and microphone export
 
 ## Presets, settings and limitations
 
+- Enable **Preferences → Experimental Features → Global shortcuts** to use **Ctrl+Shift+F9** for bypass, **Ctrl+Shift+F10** for microphone monitoring and **Ctrl+Shift+F11** for playback sharing. Use headphones for monitoring and select a microphone destination before sharing. Switching destinations turns sharing off.
 - **Presets** saves and loads the upstream JSON format. Imported presets referencing impulse responses or noise models also need their original files. Set up per-device autoload rules again on Windows because WASAPI endpoint IDs differ from Linux node names.
 - Settings live under `%LOCALAPPDATA%\easyeffects`. Presets, impulses and user models use `%APPDATA%\easyeffects`. Uninstall preserves them.
 - Processing is stereo float at 48 kHz in 256-frame blocks. Shared mode converts device formats. Independent devices add buffering and can drift. Virtual cables and some effects add latency. The footer shows the effects’ reported delay, excluding device and cable buffering.
@@ -83,7 +92,7 @@ To check the portable build after extraction run
 python windows/check.py dist/EasyEffects --native --wasapi
 ```
 
-The test harness removes development directories from PATH, uses a Qt test profile, checks the controls and bypass for each effect, imports a generated impulse, checks preset restoration, and sends commands to a running test instance. Logs and app-window images are saved under `build\windows-check`. The optional WASAPI test processes generated data and writes silence to the playback device. The test suite does not record your microphone or change other apps' Windows audio settings.
+The test harness removes development directories from PATH, uses a Qt test profile, checks the controls and bypass for each effect, imports a generated impulse, checks preset restoration, and sends commands to a running test instance. Logs and app-window images are saved under `build\windows-check`. The optional WASAPI test processes generated data and writes silence to the playback device. The test suite does not record your microphone or change the Windows defaults. It runs the default switching and rollback checks with simulated devices, including the subprocess that handles restoration.
 
 ### Checking per-app controls
 

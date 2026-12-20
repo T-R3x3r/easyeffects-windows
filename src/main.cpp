@@ -68,6 +68,10 @@
 #include "test_signals.hpp"
 #include "util.hpp"
 #include <QStandardPaths>
+#ifdef _WIN32
+#include <string_view>
+#include "windows/default_device.hpp"
+#endif
 #ifdef EE_WINDOWS_TESTS
 #include "windows/self_test.hpp"
 #endif
@@ -437,6 +441,11 @@ static int runSecondaryInstance(const QLockFile& lockFile,
 }
 
 int main(int argc, char* argv[]) {
+#ifdef _WIN32
+  if (argc == 2 && std::string_view(argv[1]) == "--windows-audio-guard") {
+    return win_audio::runDefaultDeviceHelper();
+  }
+#endif
 #ifdef EE_WINDOWS_TESTS
   if (!qEnvironmentVariableIsEmpty("EE_WINDOWS_TEST")) {
     QStandardPaths::setTestModeEnabled(true);

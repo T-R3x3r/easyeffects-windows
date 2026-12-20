@@ -47,6 +47,84 @@ Kirigami.ScrollablePage {
         Controls.ToolTip.visible: hovered && displayText.length > 35
     }
 
+    component DefaultChoice: RowLayout {
+        id: choice
+        required property bool recording
+        readonly property var cable: recording ? PwManager.recordingCable : PwManager.playbackCable
+        readonly property bool inUse: recording ? PwManager.temporaryRecording : PwManager.temporaryPlayback
+        readonly property bool followsDefault: recording ? DbStreamInputs.useDefaultInputDevice : DbStreamOutputs.useDefaultOutputDevice
+
+        Layout.fillWidth: true
+        visible: inUse || !!cable.id
+        Controls.Button {
+            icon.name: choice.inUse ? "edit-undo-symbolic" : "audio-card-symbolic"
+            text: choice.inUse ? i18n("Restore Windows default") : i18n("Use for Windows apps…")
+            enabled: choice.inUse || !choice.followsDefault
+            onClicked: {
+                if (choice.inUse) {
+                    PwManager.restoreDefault(choice.recording);
+                } else {
+                    defaultDialog.recording = choice.recording;
+                    defaultDialog.deviceId = choice.cable.id;
+                    defaultDialog.deviceLabel = choice.cable.label;
+                    includeCalls.checked = false;
+                    defaultDialog.open();
+                }
+            }
+        }
+        Note {
+            text: {
+                if (choice.inUse)
+                    return i18n("Temporary Windows default. Stop the route to restore your previous device.");
+                if (choice.followsDefault)
+                    return choice.recording ? i18n("Select a specific microphone first.") : i18n("Select a specific device under Listen on first.");
+                return i18n("Route apps that follow the Windows default through this cable.");
+            }
+        }
+    }
+
+    Controls.Dialog {
+        id: defaultDialog
+        objectName: "defaultDialog"
+        property bool recording: false
+        property string deviceId
+        property string deviceLabel
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(540, parent.width - Kirigami.Units.gridUnit * 2)
+        modal: true
+        title: recording ? i18n("Change the Windows microphone?") : i18n("Change the Windows output?")
+        standardButtons: Controls.Dialog.Cancel
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.largeSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: defaultDialog.recording
+                    ? i18n("Apps using the default microphone will receive processed audio from %1. This can include desktop audio if sharing is enabled.", defaultDialog.deviceLabel)
+                    : i18n("Apps using the default output will play through %1. Keep Easy Effects running to hear them.", defaultDialog.deviceLabel)
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: i18n("When this route stops or Easy Effects quits, it will try to restore your previous devices. If a device disconnects, check Windows Sound settings. This choice lasts for this session only.")
+            }
+            Controls.CheckBox {
+                id: includeCalls
+                text: i18n("Also change the default for calls")
+            }
+            Controls.Button {
+                objectName: "confirmDefault"
+                text: i18n("Change Windows default")
+                onClicked: {
+                    defaultDialog.close();
+                    PwManager.switchDefault(defaultDialog.recording, defaultDialog.deviceId, includeCalls.checked);
+                }
+            }
+        }
+    }
+
     Controls.Dialog {
         id: cableHelp
         objectName: "cableHelp"
@@ -152,6 +230,19 @@ Kirigami.ScrollablePage {
             type: Kirigami.MessageType.Warning
         }
 
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: PwManager.defaultWarning.length > 0
+            text: PwManager.defaultWarning
+            type: Kirigami.MessageType.Warning
+            actions: [
+                Kirigami.Action {
+                    text: i18n("Sound settings")
+                    onTriggered: Qt.openUrlExternally("ms-settings:sound")
+                }
+            ]
+        }
+
         Controls.TabBar {
             id: tabs
             objectName: "routingTabs"
@@ -207,10 +298,14 @@ Kirigami.ScrollablePage {
                         onToggled: PwManager.playback = checked
                     }
                 }
+                DefaultChoice {
+                    recording: false
+                    visible: tabs.currentIndex === 0 && (inUse || !!cable.id)
+                }
                 Note {
-                    visible: tabs.currentIndex === 0
+                    visible: tabs.currentIndex === 0 && !PwManager.temporaryPlayback
                     text: PwManager.feed.length
-                        ? i18n("For one app, choose its output in Volume Mixer. For all apps that use the Windows default, set that default in Sound settings and choose your physical speakers explicitly under Listen on.")
+                        ? i18n("Choose a player in Volume Mixer or use Sound settings to set a default. Select physical speakers or headphones under Listen on.")
                         : i18n("Capture a spare output or virtual cable and listen on your headphones or speakers. The original sound also plays on the capture device.")
                 }
                 RowLayout {
@@ -328,6 +423,7 @@ Kirigami.ScrollablePage {
                         onToggled: DbStreamOutputs.linkToVirtualSource = checked
                     }
                 }
+                DefaultChoice { recording: true }
                 Note {
                     text: i18n("For a recording app, send the processed mic to the playback end of a virtual cable. Select its recording end as the app's microphone. Use a separate cable for playback processing. Monitor only with headphones to prevent feedback.")
                 }

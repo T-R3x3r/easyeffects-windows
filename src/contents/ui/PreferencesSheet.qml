@@ -1087,7 +1087,10 @@ KirigamiSettings.ConfigurationView {
                     id: xdgGlobalShortcuts
 
                     label: i18n("Global shortcuts") // qmllint disable
-                    subtitle: Qt.platform.os === "windows" ? i18n("Register global keyboard shortcuts with Windows.") : i18n("Enables support for XDG global shortcuts.") // qmllint disable
+                    subtitle: Qt.platform.os !== "windows" ? i18n("Enables support for XDG global shortcuts.")
+                        : DbMain.xdgGlobalShortcuts && !DbMain.xdgGlobalShortcutsBound
+                            ? i18n("Another application may be using these shortcuts. Turn this option off and on to retry.")
+                            : i18n("Use Ctrl+Shift+F9 for bypass, F10 for microphone monitoring and F11 for sharing. Hold Ctrl+Shift for all three.")
                     maximumLineCount: -1
                     isChecked: DbMain.xdgGlobalShortcuts
                     onCheckedChanged: {

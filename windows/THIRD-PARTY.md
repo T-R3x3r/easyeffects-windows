@@ -26,7 +26,7 @@ Exact revisions, archive URLs and SHA-256 values are in `windows/fetch.py`. Rust
 - [Qt 6](https://www.qt.io/development/open-source-lgpl-obligations), [KDE Frameworks, Kirigami and Breeze](https://invent.kde.org/) supply the application runtime, QML modules, styles, icons and translations. Shared libraries and QML plugins are separate files. The open source licenses for the included modules apply, including GPL v3 and LGPL terms as applicable.
 - [MSYS2 UCRT64](https://packages.msys2.org/), [MINGW-packages](https://github.com/msys2/MINGW-packages) and [MSYS2 source archives](https://repo.msys2.org/mingw/sources/) supply the compiler runtime and libraries, including miniaudio, FFTW, libebur128, LV2, Lilv, libbs2b, libmysofa, libsndfile, RNNoise, SoundTouch, SpeexDSP, WebRTC Audio Processing, libsamplerate, GSL and their dependencies. The inventory includes development packages as well as shipped components. The license directory can include additional notices for build tools.
 - The [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files) runtime files for ONNX Runtime are supplied under Microsoft's terms. Windows system components remain part of the OS.
-- [EarTrumpet](https://github.com/File-New-Project/EarTrumpet) documents the per-app endpoint selection interface used as a reference for the Windows implementation.
+- [EarTrumpet](https://github.com/File-New-Project/EarTrumpet) documents the per-app endpoint selection interface used as a reference for the Windows implementation. [Sunshine](https://github.com/LizardByte/Sunshine/blob/master/src/platform/windows/PolicyConfig.h) documents the Windows default endpoint interface.
 
 ## Optional, separate VB-CABLE package
 

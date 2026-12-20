@@ -8,8 +8,11 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <algorithm>
+#include <array>
 #include <optional>
 #include "audio_graph.hpp"
+#include "cable.hpp"
+#include "default_device.hpp"
 #include "db_manager.hpp"
 #include "effects_base.hpp"
 #include "output_level.hpp"
@@ -41,27 +44,6 @@ QVariantList deviceList(const std::vector<Endpoint>& devices, std::optional<bool
   return list;
 }
 
-QString cableName(const QString& name) {
-  const auto tag = name.section('(', 1).trimmed().toLower();
-  if (tag.contains("virtual cable") || tag.contains("virtual audio cable") || tag.contains("vb-audio cable") ||
-      tag.contains("vb-audio point") || tag.contains("vb-audio hi-fi")) {
-    return tag;
-  }
-  return {};
-}
-
-// A virtual cable has different endpoint IDs on the two ends of the same
-// wire. Reject the common paired devices as well as direct loopback cycles.
-bool feedback(const Endpoint* source, const Endpoint* destination) {
-  if (!source || !destination) {
-    return false;
-  }
-  if (source->id == destination->id) {
-    return true;
-  }
-  const auto tag = cableName(source->label);
-  return source->capture && !tag.isEmpty() && tag == cableName(destination->label);
-}
 }  // namespace
 
 struct Manager::State {
@@ -84,6 +66,8 @@ struct Manager::State {
   QTimer deferred, poll, check;
   std::mutex mutex;
   Graph graph;
+  std::array<DefaultDevice, 2> defaults;
+  QString defaultWarning;
   std::optional<Route> active;
   Engine engine;
 
@@ -116,10 +100,14 @@ Manager::Manager(QObject* parent) : QObject(parent), model_nodes(this), d(std::m
   connect(&d->deferred, &QTimer::timeout, this, &Manager::configure);
   connect(&d->poll, &QTimer::timeout, this, &Manager::refresh);
   connect(&d->check, &QTimer::timeout, this, [this] {
+    for (bool recording : {false, true}) {
+      if (d->defaults[recording].exited()) restoreDefault(recording);
+    }
     if (d->engine.failed()) {
       d->engine.stop();
       d->active.reset();
       d->file.clear();
+      reconcileDefaults();
       d->error = tr("An audio device stopped. Check your devices, then click Refresh to reconnect.");
       d->status = tr("Stopped");
       Q_EMIT statusChanged();
@@ -196,6 +184,7 @@ void Manager::stop() {
   d->poll.stop();
   d->deferred.stop();
   d->check.stop();
+  for (auto& guard : d->defaults) guard.stop();
   d->engine.stop();
   d->active.reset();
   d->graph = {};
@@ -370,6 +359,7 @@ void Manager::configure() {
       d->active = std::move(route);
     }
   }
+  reconcileDefaults();
   d->error = problem;
   if (!problem.isEmpty()) {
     d->status = tr("Stopped");
@@ -418,6 +408,76 @@ QString Manager::suggestedCable() const {
   }
   return {};
 }
+
+QVariantMap Manager::playbackCable() const {
+  const auto* target = d->appOutput();
+  if (!d->playback || !outputActive() || !target || target->capture || !d->pair(target)) return {};
+  return {{"id", target->id}, {"label", target->label}};
+}
+
+QVariantMap Manager::recordingCable() const {
+  const auto* target = d->find(d->micReturn);
+  if (!running() || d->active->send.isEmpty() || !target || !target->capture ||
+      d->pair(d->find(d->active->send)) != target) return {};
+  return {{"id", target->id}, {"label", target->label}};
+}
+
+bool Manager::temporaryPlayback() const { return !d->defaults[0].target().isEmpty(); }
+bool Manager::temporaryRecording() const { return !d->defaults[1].target().isEmpty(); }
+QString Manager::defaultWarning() const { return d->defaultWarning; }
+
+void Manager::switchDefault(bool recording, const QString& confirmed, bool includeCalls) {
+  // A stale confirmation must never apply to a new route. A device that
+  // follows the Windows default would feed its own signal back into the app.
+  if (d->deferred.isActive()) configure();
+  const auto available = recording ? recordingCable() : playbackCable();
+  const bool followsDefault = recording ? DbStreamInputs::useDefaultInputDevice()
+                                        : DbStreamOutputs::useDefaultOutputDevice();
+  if (confirmed.isEmpty() || available.value("id").toString() != confirmed || followsDefault ||
+      d->defaults[recording].target() == confirmed || QStandardPaths::isTestModeEnabled()) {
+    d->appMessage = tr("Choose a specific physical device and start the virtual cable route first.");
+    Q_EMIT appMessageChanged();
+    return;
+  }
+  d->defaultWarning.clear();
+  const auto result = d->defaults[recording].start(confirmed, recording, includeCalls);
+  switch (result) {
+    case SwitchResult::active:
+      d->appMessage = tr("Windows default changed for this session. Some apps need to be restarted.");
+      break;
+    case SwitchResult::alreadySelected:
+      d->appMessage = tr("This cable is already the Windows default. Your existing choice will be preserved.");
+      break;
+    case SwitchResult::unavailable:
+      d->appMessage = tr("Windows could not switch this device. Choose it manually in Sound settings.");
+      break;
+    case SwitchResult::restoreFailed:
+      d->defaultWarning = tr("Check your default devices in Windows Sound settings. The switch could not be verified.");
+      break;
+  }
+  if (d->defaultWarning.isEmpty()) Q_EMIT appMessageChanged();
+  Q_EMIT statusChanged();
+  refresh();
+}
+
+void Manager::restoreDefault(bool recording) {
+  auto& guard = d->defaults[recording];
+  if (guard.target().isEmpty()) return;
+  if (!guard.stop()) {
+    d->defaultWarning = tr("Could not restore a previous Windows device. Check your defaults in Sound settings.");
+  }
+  Q_EMIT statusChanged();
+}
+
+void Manager::reconcileDefaults() {
+  const auto& output = d->defaults[0].target();
+  const auto& input = d->defaults[1].target();
+  if (!output.isEmpty() && (DbStreamOutputs::useDefaultOutputDevice() ||
+                            playbackCable().value("id").toString() != output)) restoreDefault(false);
+  if (!input.isEmpty() && (DbStreamInputs::useDefaultInputDevice() ||
+                           recordingCable().value("id").toString() != input)) restoreDefault(true);
+}
+
 bool Manager::running() const { return d->active.has_value(); }
 bool Manager::outputActive() const { return d->active && !d->active->speakers.isEmpty(); }
 bool Manager::inputActive() const { return d->active && d->graph.microphone >= 0; }
@@ -449,7 +509,9 @@ void Manager::setSendTo(const QString& value) {
     d->send = value;
     const auto* match = d->pair(d->find(value));
     d->micReturn = match ? match->id : QString{};
-    if (value.isEmpty()) DbStreamOutputs::setLinkToVirtualSource(false);
+    // A previous choice to share the desktop must not carry over to a
+    // different call or recording destination.
+    DbStreamOutputs::setLinkToVirtualSource(false);
     saveRoutes();
   }
 }
@@ -565,6 +627,10 @@ void Manager::refresh() {
         (device.capture ? defaultInputDeviceName : defaultOutputDeviceName) = device.id;
       }
     }
+    // A user-selected replacement takes precedence over the temporary
+    // route. The guard will leave any already changed roles untouched.
+    if (temporaryPlayback() && defaultOutputDeviceName != d->defaults[0].target()) restoreDefault(false);
+    if (temporaryRecording() && defaultInputDeviceName != d->defaults[1].target()) restoreDefault(true);
     Q_EMIT devicesChanged();
     onDeviceChanged(true);
     onDeviceChanged(false);
